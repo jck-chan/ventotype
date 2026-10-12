@@ -10,38 +10,36 @@ import { applyProfileReplacements } from '@shared/profile-replacements';
 const execFileAsync = promisify(execFile);
 
 /**
- * Types transcribed text at the cursor.
- *
- * macOS and Windows both let a synthetic key event carry a unicode character
- * instead of a keycode, so the text goes straight in and the clipboard is only
- * involved if `copyToClipboard` asks for it. Linux has no equivalent that
- * survives Wayland, so it keeps the clipboard-and-paste route — there the
- * setting decides whether what was on the clipboard is put back afterwards.
+ * Enters the final transcript at the cursor using the selected mode, then
+ * optionally copies it. Linux retains its clipboard-paste fallback.
  */
 export class Typer {
   constructor(private readonly getSettings: () => Settings) {}
 
   async type(text: string, profile: ConnectionProfile): Promise<void> {
     if (!text) return;
-    const { copyToClipboard, textReplacementSets } = this.getSettings();
+    const { typingMode, copyToClipboard, textReplacementSets } = this.getSettings();
     for (const set of textReplacementSets) {
       if (set.enabled) text = applyTextReplacements(text, set.replacements);
     }
     text = applyProfileReplacements(text, profile.regexReplacements);
     if (!text) return;
 
-    switch (process.platform) {
-      case 'darwin':
-        if (copyToClipboard) clipboard.writeText(text);
-        typeMac(text);
-        return;
-      case 'win32':
-        if (copyToClipboard) clipboard.writeText(text);
-        typeWindows(text);
-        return;
-      default:
-        await pasteViaClipboard(text, copyToClipboard);
+    if (typingMode === 'paste') {
+      await pasteViaClipboard(text);
+    } else {
+      switch (process.platform) {
+        case 'darwin':
+          macInput().typeText(text);
+          break;
+        case 'win32':
+          typeWindows(text);
+          break;
+        default:
+          await pasteViaClipboard(text);
+      }
     }
+    if (copyToClipboard) clipboard.writeText(text);
   }
 }
 
@@ -49,16 +47,25 @@ export class Typer {
 // CGEventKeyboardSetUnicodeString, wrapped by native/typer.swift. Loaded in
 // this process because posting events needs the app's own Accessibility grant.
 
-let macTypeText: ((text: string) => void) | null = null;
+interface MacInput {
+  typeText: (text: string) => void;
+  pasteText: () => number;
+}
 
-function typeMac(text: string): void {
-  if (!macTypeText) {
+let macInputApi: MacInput | null = null;
+
+function macInput(): MacInput {
+  if (!macInputApi) {
     const path = app.isPackaged
       ? join(process.resourcesPath, 'typer.dylib')
       : join(app.getAppPath(), 'resources/typer.dylib');
-    macTypeText = koffi.load(path).func('void type_text(const char *text)') as (t: string) => void;
+    const library = koffi.load(path);
+    macInputApi = {
+      typeText: library.func('void type_text(const char *text)') as MacInput['typeText'],
+      pasteText: library.func('int paste_text()') as MacInput['pasteText']
+    };
   }
-  macTypeText(text);
+  return macInputApi;
 }
 
 // ── Windows ──────────────────────────────────────────────────────────────────
@@ -71,11 +78,12 @@ const KEYEVENTF_UNICODE = 0x0004;
 const INPUT_KEYBOARD = 1;
 
 type SendInput = (count: number, inputs: unknown[], size: number) => number;
+type WindowsKey = { wVk: number; wScan: number; dwFlags: number };
 
 let sendInput: SendInput | null = null;
 let inputSize = 0;
 
-function typeWindows(text: string): void {
+function sendWindowsKeys(keys: WindowsKey[]): void {
   if (!sendInput) {
     const KEYBDINPUT = koffi.struct('KEYBDINPUT', {
       wVk: 'uint16',
@@ -97,54 +105,80 @@ function typeWindows(text: string): void {
       .func('uint32 __stdcall SendInput(uint32 cInputs, INPUT *pInputs, int cbSize)') as unknown as SendInput;
   }
 
-  const inputs = [];
+  const inputs = keys.map((key) => ({
+    type: INPUT_KEYBOARD,
+    ki: { ...key, time: 0, dwExtraInfo: 0 },
+    padding: []
+  }));
+  if (sendInput!(inputs.length, inputs, inputSize) !== inputs.length) {
+    throw new Error('Windows could not send all text input events.');
+  }
+}
+
+function typeWindows(text: string): void {
+  const keys: WindowsKey[] = [];
   for (let i = 0; i < text.length; i++) {
     const unit = text.charCodeAt(i);
     for (const flags of [KEYEVENTF_UNICODE, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP]) {
-      inputs.push({
-        type: INPUT_KEYBOARD,
-        ki: { wVk: 0, wScan: unit, dwFlags: flags, time: 0, dwExtraInfo: 0 },
-        padding: []
-      });
+      keys.push({ wVk: 0, wScan: unit, dwFlags: flags });
     }
   }
 
-  sendInput!(inputs.length, inputs, inputSize);
+  sendWindowsKeys(keys);
 }
 
-// ── Linux ────────────────────────────────────────────────────────────────────
+function pasteWindows(): void {
+  const VK_CONTROL = 0x11;
+  const VK_V = 0x56;
+  sendWindowsKeys([
+    { wVk: VK_CONTROL, wScan: 0, dwFlags: 0 },
+    { wVk: VK_V, wScan: 0, dwFlags: 0 },
+    { wVk: VK_V, wScan: 0, dwFlags: KEYEVENTF_KEYUP },
+    { wVk: VK_CONTROL, wScan: 0, dwFlags: KEYEVENTF_KEYUP }
+  ]);
+}
+
+// ── Clipboard paste ──────────────────────────────────────────────────────────
 
 // How long to wait for the OS to reflect our clipboard write before pasting.
 const CLIPBOARD_WRITE_TIMEOUT_MS = 500;
-// Seconds the synthetic-paste command sleeps *after* posting the keystroke, so
-// the focused app has read the clipboard before the command returns.
-const SETTLE_SECONDS = 0.12;
+// Let the focused app consume the paste before any optional clipboard copy.
+const PASTE_SETTLE_MS = 120;
 
-async function pasteViaClipboard(text: string, keepOnClipboard: boolean): Promise<void> {
-  const previous = keepOnClipboard ? null : clipboard.readText();
+async function pasteViaClipboard(text: string): Promise<void> {
   clipboard.writeText(text);
   // Wait until the OS actually reflects our write before pasting, so the paste
   // can never fire against stale clipboard contents.
   await waitForClipboardText(text, CLIPBOARD_WRITE_TIMEOUT_MS);
 
   try {
-    await execFileAsync('xdotool', ['key', '--clearmodifiers', 'ctrl+v']);
-    await delay(SETTLE_SECONDS * 1000);
-    // Only once the paste has landed, and only on success: if it failed, the
-    // transcript on the clipboard is the user's one remaining copy of it.
-    if (previous !== null) clipboard.writeText(previous);
+    switch (process.platform) {
+      case 'darwin':
+        if (!macInput().pasteText()) {
+          throw new Error('macOS could not create the paste input events.');
+        }
+        break;
+      case 'win32':
+        pasteWindows();
+        break;
+      default:
+        await execFileAsync('xdotool', ['key', '--clearmodifiers', 'ctrl+v']);
+    }
+    await delay(PASTE_SETTLE_MS);
   } catch (err) {
     throw new Error(
-      `Auto-typing not supported on ${process.platform}: ${(err as Error).message}`
+      `Clipboard paste failed on ${process.platform}: ${(err as Error).message}`
     );
   }
 }
 
-/** Polls until the clipboard text matches `text`, or the timeout elapses. */
+/** Wait for the clipboard write, failing rather than pasting stale text. */
 async function waitForClipboardText(text: string, timeoutMs: number): Promise<void> {
   const start = Date.now();
   while (clipboard.readText() !== text) {
-    if (Date.now() - start >= timeoutMs) return;
+    if (Date.now() - start >= timeoutMs) {
+      throw new Error('Clipboard did not update before pasting.');
+    }
     await delay(10);
   }
 }

@@ -9,6 +9,7 @@ const fields = {
   audioFormat: $<HTMLSelectElement>('audioFormat'),
   useBuiltInMicOnly: $<HTMLInputElement>('useBuiltInMicOnly'),
   warmUpOnRecord: $<HTMLInputElement>('warmUpOnRecord'),
+  typingMode: $<HTMLSelectElement>('typingMode'),
   copyToClipboard: $<HTMLInputElement>('copyToClipboard'),
   openAtLogin: $<HTMLInputElement>('openAtLogin')
 };
@@ -160,13 +161,14 @@ export function loadAppSettings(s: Settings, openAtLogin: boolean): void {
   fields.audioFormat.value = s.audioFormat ?? 'mp3';
   fields.useBuiltInMicOnly.checked = s.useBuiltInMicOnly ?? true;
   fields.warmUpOnRecord.checked = s.warmUpOnRecord ?? true;
+  fields.typingMode.value = s.typingMode ?? 'typing';
   fields.copyToClipboard.checked = s.copyToClipboard ?? false;
   fields.openAtLogin.checked = openAtLogin;
 }
 
 export function appSettingsPatch(): Pick<
   Settings,
-  'toggleShortcut' | 'cancelShortcut' | 'audioFormat' | 'useBuiltInMicOnly' | 'warmUpOnRecord' | 'copyToClipboard'
+  'toggleShortcut' | 'cancelShortcut' | 'audioFormat' | 'useBuiltInMicOnly' | 'warmUpOnRecord' | 'typingMode' | 'copyToClipboard'
 > {
   return {
     toggleShortcut: fields.toggleShortcut.value.trim(),
@@ -174,6 +176,7 @@ export function appSettingsPatch(): Pick<
     audioFormat: fields.audioFormat.value as Settings['audioFormat'],
     useBuiltInMicOnly: fields.useBuiltInMicOnly.checked,
     warmUpOnRecord: fields.warmUpOnRecord.checked,
+    typingMode: fields.typingMode.value as Settings['typingMode'],
     copyToClipboard: fields.copyToClipboard.checked
   };
 }

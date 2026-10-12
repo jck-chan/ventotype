@@ -6,7 +6,7 @@ VentoType turns your voice into text wherever you can type.
 
 Press your shortcut, speak naturally, and VentoType transcribes your speech and types the result directly at your cursor.
 
-No separate editor. No copy-paste. Just dictate and keep working.
+No separate editor. Just dictate and keep working.
 
 ## ✨ Features
 
@@ -20,8 +20,8 @@ No separate editor. No copy-paste. Just dictate and keep working.
   - OpenRouter transcription
 - 🧩 **Multiple transcription profiles** — configure different endpoints, models, prompts, and languages
 - 🔀 **Reorderable profiles**
-- ⌨️ **Direct text input** — transcribed text is typed at your cursor
-- 📋 **Clipboard-friendly** — VentoType does not touch your clipboard unless you enable copying
+- ⌨️ **Typing modes** — choose clipboard paste or direct typing at your cursor
+- 📋 **Optional clipboard copy** — copy the final text after entry in either mode; direct typing leaves your clipboard alone when copying is off
 - ⛔ **Cancel anytime** — press `Esc` while recording or transcribing
 - 🧪 **Built-in Playground** — test providers, models, prompts, and audio without leaving VentoType
 - 🪶 **Lightweight background app** — lives in the menu bar / system tray
@@ -186,7 +186,10 @@ After launching VentoType:
 4. Select your model
 5. Configure your language and prompt if needed
 6. Set your dictation shortcut
-7. Start dictating
+7. Choose Clipboard paste or Typing under Behaviour (Typing is the default)
+8. Start dictating
+
+Clipboard paste replaces the clipboard contents to paste the transcript. **Copy to clipboard** copies the final text after entry completes in either mode, including Clipboard paste.
 
 ## 🔐 Privacy
 

@@ -86,7 +86,7 @@ export class SettingsStore extends EventEmitter {
         prev.textReplacementSets, next.textReplacementSets);
     }
     if (['toggleShortcut', 'cancelShortcut', 'audioFormat', 'useBuiltInMicOnly',
-      'warmUpOnRecord', 'copyToClipboard'].some((key) => key in patch)) this.saveAppSettings(next);
+      'warmUpOnRecord', 'typingMode', 'copyToClipboard'].some((key) => key in patch)) this.saveAppSettings(next);
     if (patch.profiles !== undefined || patch.activeProfileId !== undefined) this.saveProfiles(next);
     this.current = next;
     this.emit('change', next, prev);
@@ -193,6 +193,7 @@ export class SettingsStore extends EventEmitter {
       audioFormat: settings.audioFormat,
       useBuiltInMicOnly: settings.useBuiltInMicOnly,
       warmUpOnRecord: settings.warmUpOnRecord,
+      typingMode: settings.typingMode,
       copyToClipboard: settings.copyToClipboard
     });
     this.fsyncDirectoryBestEffort(this.storeDir);

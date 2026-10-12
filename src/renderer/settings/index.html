@@ -328,8 +328,19 @@
               </label>
             </div>
 
+            <div class="toggle-row select-row">
+              <label class="toggle-label" for="typingMode">Typing mode</label>
+              <select id="typingMode" class="select">
+                <option value="paste">Clipboard paste</option>
+                <option value="typing">Typing</option>
+              </select>
+            </div>
+
             <div class="toggle-row">
-              <label class="toggle-label" for="copyToClipboard">Copy to clipboard</label>
+              <div class="toggle-copy">
+                <label class="toggle-label" for="copyToClipboard">Copy to clipboard</label>
+                <small class="toggle-hint">Copy the text after it has been entered, in either mode.</small>
+              </div>
               <label class="toggle" title="Copy to clipboard">
                 <input type="checkbox" id="copyToClipboard" />
                 <span class="toggle-track"></span>
@@ -347,7 +358,7 @@
               </label>
             </div>
 
-            <div class="toggle-row audio-format-row">
+            <div class="toggle-row select-row">
               <label class="toggle-label" for="audioFormat">Audio format</label>
               <select id="audioFormat" class="select">
                 <option value="mp3">MP3 - balanced</option>

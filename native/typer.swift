@@ -1,4 +1,4 @@
-// typer — types text as synthetic key events, leaving the clipboard alone.
+// typer — native text input and the clipboard-paste keystroke.
 //
 // A key event can carry an arbitrary unicode string instead of a keycode, so
 // the transcript goes in directly: no copy, no paste, nothing of the user's
@@ -27,6 +27,38 @@ public func type_text(_ utf8: UnsafePointer<CChar>?) {
         post(chunk, source)
         if start + chunkSize < units.count { usleep(chunkPauseMicroseconds) }
     }
+}
+
+/// Paste using the app's Accessibility grant, like direct typing.
+@_cdecl("paste_text")
+public func paste_text() -> Int32 {
+    guard let events = pasteEvents() else { return 0 }
+    for event in events { event.post(tap: .cgSessionEventTap) }
+    return 1
+}
+
+/// Include modifier transitions and the device-specific left Command bit so
+/// AppKit and Chromium both recognise the shortcut. Session events bypass the
+/// app's own HID-level shortcut hook.
+func pasteEvents() -> [CGEvent]? {
+    guard let source = CGEventSource(stateID: .combinedSessionState) else { return nil }
+    let commandKey: CGKeyCode = 55
+    let vKey: CGKeyCode = 9
+    // NX_DEVICELCMDKEYMASK, alongside the device-independent Command flag.
+    let commandFlags = CGEventFlags(rawValue: CGEventFlags.maskCommand.rawValue | 0x000008)
+    guard let commandDown = CGEvent(keyboardEventSource: source, virtualKey: commandKey, keyDown: true),
+          let vDown = CGEvent(keyboardEventSource: source, virtualKey: vKey, keyDown: true),
+          let vUp = CGEvent(keyboardEventSource: source, virtualKey: vKey, keyDown: false),
+          let commandUp = CGEvent(keyboardEventSource: source, virtualKey: commandKey, keyDown: false)
+    else { return nil }
+
+    commandDown.type = .flagsChanged
+    commandDown.flags = commandFlags
+    vDown.flags = commandFlags
+    vUp.flags = commandFlags
+    commandUp.type = .flagsChanged
+    commandUp.flags = []
+    return [commandDown, vDown, vUp, commandUp]
 }
 
 private func post(_ units: [UniChar], _ source: CGEventSource?) {

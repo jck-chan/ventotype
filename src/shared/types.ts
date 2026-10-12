@@ -40,12 +40,9 @@ export interface AppSettings {
   audioFormat: 'mp3' | 'wav' | 'webm';
   useBuiltInMicOnly: boolean;
   warmUpOnRecord: boolean;
-  /**
-   * Leave the transcript on the clipboard as well as typing it. Off by default,
-   * so dictating never costs the user whatever they had copied. Linux pastes to
-   * type at all, so there it decides whether the clipboard is put back
-   * afterwards rather than whether it's used.
-   */
+  /** Clipboard paste or direct synthetic key events. */
+  typingMode: 'paste' | 'typing';
+  /** Copy the final transcript after text entry, regardless of typing mode. */
   copyToClipboard: boolean;
 }
 
@@ -99,6 +96,7 @@ const BASE_SETTINGS: Settings = {
   audioFormat: 'mp3',
   useBuiltInMicOnly: true,
   warmUpOnRecord: false,
+  typingMode: 'typing',
   copyToClipboard: false,
   textReplacementSets: [],
   textReplacementSetErrors: [],
