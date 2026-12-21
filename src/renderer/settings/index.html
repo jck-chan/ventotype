@@ -19,65 +19,93 @@
       </header>
 
       <nav class="tab-list" role="tablist" aria-label="Settings sections">
-        <button
-          id="tab-modes"
-          class="tab-btn active"
-          type="button"
-          role="tab"
-          aria-selected="true"
-          aria-controls="modes-panel"
-          data-tab-target="modes-panel"
-        >
-          Modes
-        </button>
-        <button
-          id="tab-models"
-          class="tab-btn"
-          type="button"
-          role="tab"
-          aria-selected="false"
-          aria-controls="models-panel"
-          tabindex="-1"
-          data-tab-target="models-panel"
-        >
-          Models
-        </button>
-        <button
-          id="tab-general"
-          class="tab-btn"
-          type="button"
-          role="tab"
-          aria-selected="false"
-          aria-controls="general-panel"
-          tabindex="-1"
-          data-tab-target="general-panel"
-        >
-          Settings
-        </button>
-        <button
-          id="tab-playground"
-          class="tab-btn"
-          type="button"
-          role="tab"
-          aria-selected="false"
-          aria-controls="playground-panel"
-          tabindex="-1"
-          data-tab-target="playground-panel"
-        >
-          Playground
-        </button>
-        <button
-          id="tab-replacements"
-          class="tab-btn"
-          type="button"
-          role="tab"
-          aria-selected="false"
-          aria-controls="replacements-panel"
-          tabindex="-1"
-          data-tab-target="replacements-panel"
-        >
-          Text replacements
-        </button>
+        <div class="tab-group" role="none">
+          <button
+            id="tab-modes"
+            class="tab-btn active"
+            type="button"
+            role="tab"
+            aria-selected="true"
+            aria-controls="modes-panel"
+            data-tab-target="modes-panel"
+          >
+            Modes
+          </button>
+          <button
+            id="tab-models"
+            class="tab-btn"
+            type="button"
+            role="tab"
+            aria-selected="false"
+            aria-controls="models-panel"
+            tabindex="-1"
+            data-tab-target="models-panel"
+          >
+            Models
+          </button>
+          <button
+            id="tab-playground"
+            class="tab-btn"
+            type="button"
+            role="tab"
+            aria-selected="false"
+            aria-controls="playground-panel"
+            tabindex="-1"
+            data-tab-target="playground-panel"
+          >
+            Playground
+          </button>
+          <button
+            id="tab-replacements"
+            class="tab-btn"
+            type="button"
+            role="tab"
+            aria-selected="false"
+            aria-controls="replacements-panel"
+            tabindex="-1"
+            data-tab-target="replacements-panel"
+          >
+            Text replacements
+          </button>
+        </div>
+
+        <div class="tab-group tab-group-right" role="none">
+          <button
+            id="tab-history"
+            class="tab-btn tab-btn-icon"
+            type="button"
+            role="tab"
+            aria-selected="false"
+            aria-controls="history-panel"
+            aria-label="History"
+            title="History"
+            tabindex="-1"
+            data-tab-target="history-panel"
+          >
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+              <path d="M3 3v5h5" />
+              <path d="M12 7v5l4 2" />
+            </svg>
+          </button>
+          <button
+            id="tab-general"
+            class="tab-btn tab-btn-icon"
+            type="button"
+            role="tab"
+            aria-selected="false"
+            aria-controls="general-panel"
+            aria-label="Settings"
+            title="Settings"
+            tabindex="-1"
+            data-tab-target="general-panel"
+          >
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
+              <circle cx="12" cy="12" r="3" />
+            </svg>
+          </button>
+        </div>
       </nav>
 
       <main class="content">
@@ -627,6 +655,21 @@
             </div>
             <div id="textReplacementSetList" class="replacement-set-list" role="list" aria-label="Text replacement rule sets"></div>
             <p id="textReplacementSetErrors" class="replacement-set-errors" role="alert" hidden></p>
+          </section>
+        </div>
+
+        <!-- ── History tab ── -->
+        <div
+          id="history-panel"
+          class="tab-panel"
+          role="tabpanel"
+          aria-labelledby="tab-history"
+          hidden
+        >
+          <section class="section">
+            <div class="profile-panel empty-models-state">
+              <p class="empty-models-copy">Empty tab</p>
+            </div>
           </section>
         </div>
 
