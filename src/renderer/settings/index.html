@@ -319,9 +319,20 @@
 
                 <div class="profile-replacements">
                   <div class="profile-replacements-head">
-                    <div>
+                    <div class="profile-replacements-title">
                       <h2 class="section-title">Regex replacements</h2>
-                      <p class="hint">Applied in order to this model’s output. Use JavaScript regex patterns and $1, $2, etc. for capture groups.</p>
+                      <button
+                        type="button"
+                        class="info-tip"
+                        aria-label="Applied in order to this model’s output. Use JavaScript regex patterns and $1, $2, etc. for capture groups."
+                        data-tooltip="Applied in order to this model’s output. Use JavaScript regex patterns and $1, $2, etc. for capture groups."
+                      >
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                          <circle cx="12" cy="12" r="9.5" stroke="currentColor" stroke-width="2"/>
+                          <path d="M12 11v5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+                          <circle cx="12" cy="7.5" r="1.1" fill="currentColor"/>
+                        </svg>
+                      </button>
                     </div>
                     <button type="button" class="btn-secondary" id="addModelReplacement">+ Add rule</button>
                   </div>
