@@ -137,7 +137,7 @@ function readFormSnapshot(): string {
       model: modelFields.model.value.trim(),
       language: modelFields.language.value.trim(),
       prompt: modelFields.prompt.value.trim(),
-      customArgs: readCustomArgRows(),
+      customArgs: readRawCustomArgRows(),
       regexReplacements: readModelReplacementRows()
     });
   }
@@ -256,7 +256,7 @@ function syncFormToSelectedModel(): void {
     t.model = modelFields.model.value.trim();
     t.language = modelFields.language.value.trim();
     t.prompt = modelFields.prompt.value.trim();
-    t.customArgs = readCustomArgRows().filter((arg) => arg.key.trim() !== '');
+    t.customArgs = readCustomArgRows();
     t.regexReplacements = readModelReplacementRows();
   } else {
     const c = m as CleanupModel;
@@ -314,41 +314,54 @@ function loadSelectedModelToForm(): void {
 
 const MAX_CUSTOM_ARGS = 50;
 
-function parseCustomArgInput(raw: string): JsonValue {
-  const trimmed = raw.trim();
-  if (!trimmed) return '';
-  try {
-    return JSON.parse(trimmed) as JsonValue;
-  } catch {
-    return raw;
-  }
-}
-
-function formatCustomArgInput(value: JsonValue): string {
-  if (typeof value === 'string') {
-    const trimmed = value.trim();
-    if (trimmed) {
-      try {
-        const parsed = JSON.parse(trimmed);
-        if (typeof parsed !== 'string') return JSON.stringify(value);
-      } catch {
-        // Plain string — show as-is.
-      }
-    }
-    return value;
-  }
-  return JSON.stringify(value);
-}
-
-function readCustomArgRows(): TranscribeCustomArg[] {
+function readRawCustomArgRows(): { key: string; value: string }[] {
   return [...customArgsList.querySelectorAll<HTMLElement>('.profile-replacement-row')]
     .map((row) => ({
       key: row.querySelector<HTMLInputElement>('.custom-arg-key')!.value,
-      value: parseCustomArgInput(row.querySelector<HTMLInputElement>('.custom-arg-value')!.value)
+      value: row.querySelector<HTMLInputElement>('.custom-arg-value')!.value
     }));
 }
 
-function addCustomArgRow(arg: TranscribeCustomArg): void {
+function readCustomArgRows(): TranscribeCustomArg[] {
+  return readRawCustomArgRows().map(({ key, value }) => ({
+    key: key.trim(),
+    value: JSON.parse(value.trim()) as JsonValue
+  }));
+}
+
+function checkCustomArgRow(
+  keyInput: HTMLInputElement,
+  valInput: HTMLInputElement,
+  error: HTMLElement
+): boolean {
+  const key = keyInput.value.trim();
+  const raw = valInput.value.trim();
+  let keyInvalid = false;
+  let valInvalid = false;
+  let message = '';
+
+  if (!key) {
+    keyInvalid = true;
+    message = 'Enter a key.';
+  } else if (!raw) {
+    valInvalid = true;
+    message = 'Enter a JSON value (e.g. "text", 0, true, or ["a", "b"]).';
+  } else {
+    try {
+      JSON.parse(raw);
+    } catch (err) {
+      valInvalid = true;
+      message = `Invalid JSON: ${(err as Error).message}`;
+    }
+  }
+
+  keyInput.setAttribute('aria-invalid', String(keyInvalid));
+  valInput.setAttribute('aria-invalid', String(valInvalid));
+  error.textContent = message;
+  return !message;
+}
+
+function addCustomArgRow(arg?: TranscribeCustomArg): void {
   const row = document.createElement('div');
   row.className = 'profile-replacement-row';
 
@@ -359,16 +372,16 @@ function addCustomArgRow(arg: TranscribeCustomArg): void {
   keyInput.setAttribute('aria-label', 'Argument key');
   keyInput.spellcheck = false;
   keyInput.maxLength = 200;
-  keyInput.value = arg.key;
+  keyInput.value = arg?.key ?? '';
 
   const valInput = document.createElement('input');
   valInput.type = 'text';
   valInput.className = 'custom-arg-value';
-  valInput.placeholder = 'Value (string or JSON, e.g. ["a", "b"])';
-  valInput.setAttribute('aria-label', 'Argument value');
+  valInput.placeholder = 'JSON value (e.g. ["a", "b"] or "text")';
+  valInput.setAttribute('aria-label', 'Argument JSON value');
   valInput.spellcheck = false;
   valInput.maxLength = 10_000;
-  valInput.value = formatCustomArgInput(arg.value);
+  valInput.value = arg ? JSON.stringify(arg.value) : '';
 
   const remove = document.createElement('button');
   remove.type = 'button';
@@ -377,14 +390,22 @@ function addCustomArgRow(arg: TranscribeCustomArg): void {
   remove.title = 'Remove argument';
   remove.setAttribute('aria-label', 'Remove argument');
 
-  keyInput.addEventListener('input', markDirtyExternal);
-  valInput.addEventListener('input', markDirtyExternal);
+  const error = document.createElement('span');
+  error.className = 'profile-replacement-error';
+  error.setAttribute('role', 'status');
+
+  const onEdit = (): void => {
+    checkCustomArgRow(keyInput, valInput, error);
+    markDirtyExternal();
+  };
+  keyInput.addEventListener('input', onEdit);
+  valInput.addEventListener('input', onEdit);
   remove.addEventListener('click', () => {
     row.remove();
     syncAddCustomArgButton();
     markDirtyExternal();
   });
-  row.append(keyInput, valInput, remove);
+  row.append(keyInput, valInput, remove, error);
   customArgsList.append(row);
   syncAddCustomArgButton();
 }
@@ -1309,7 +1330,7 @@ export function initModels(
 
   addCustomArgBtn.addEventListener('click', () => {
     if (addCustomArgBtn.disabled) return;
-    addCustomArgRow({ key: '', value: '' });
+    addCustomArgRow();
     markDirtyExternal();
     customArgsList.querySelector<HTMLInputElement>('.profile-replacement-row:last-child .custom-arg-key')?.focus();
   });
@@ -1467,6 +1488,19 @@ export function selectedDraft(): ActiveDraft | null {
 
   const active = getSelectedModel();
   if (!active) return null;
+  if (activeModelKind() === 'transcribe' && !isChatEndpoint(modelFields.endpointType.value)) {
+    const argRows = [...customArgsList.querySelectorAll<HTMLElement>('.profile-replacement-row')];
+    let invalidArgs = false;
+    for (const row of argRows) {
+      const ok = checkCustomArgRow(
+        row.querySelector<HTMLInputElement>('.custom-arg-key')!,
+        row.querySelector<HTMLInputElement>('.custom-arg-value')!,
+        row.querySelector<HTMLElement>('.profile-replacement-error')!
+      );
+      if (!ok) invalidArgs = true;
+    }
+    if (invalidArgs) throw new Error('Fix invalid custom arguments before saving.');
+  }
   const rows = [...modelReplacementList.querySelectorAll<HTMLElement>('.profile-replacement-row')];
   let invalid = false;
   for (const row of rows) {
