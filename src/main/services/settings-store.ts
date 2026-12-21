@@ -4,29 +4,122 @@ import { createHash } from 'node:crypto';
 import { openSync, fsyncSync, closeSync } from 'node:fs';
 import {
   AppSettings,
-  ConnectionProfile,
+  CleanupModel,
+  DEFAULT_MODE,
+  DEFAULT_PROVIDER,
+  DEFAULT_TRANSCRIBE_MODEL,
   defaultSettingsFor,
-  ProfilesData,
-  Settings
+  ModeConfig,
+  ModelKind,
+  ModelsData,
+  ModesData,
+  ProviderConfig,
+  ProvidersData,
+  ReasoningEffort,
+  Settings,
+  TranscriptionModel
 } from '@shared/types';
 import { readJsonFile, writeJsonAtomic } from '../user-data/json-io';
 import { userDataPaths } from '../user-data/paths';
 import { runUserDataMigrations } from '../user-data/runner';
-import { validateProfileReplacements } from '@shared/profile-replacements';
+import { validateModelReplacements } from '@shared/model-replacements';
 import { createTextReplacementSet, readTextReplacementSets, validateTextReplacementSets, writeTextReplacementSets } from './text-replacement-sets';
 
 const DEFAULTS: Settings = defaultSettingsFor(process.platform);
 const revision = (sets: Settings['textReplacementSets']): string =>
   createHash('sha256').update(JSON.stringify(sets)).digest('hex');
 
+const VALID_REASONING_EFFORTS = new Set<ReasoningEffort>([
+  '', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh'
+]);
+
 type StoreEvents = {
   change: (next: Settings, prev: Settings) => void;
 };
 
+function sanitizeProvider(provider: ProviderConfig): ProviderConfig {
+  return {
+    id: provider.id,
+    name: provider.name,
+    baseURL: (provider.baseURL ?? '').trim(),
+    apiKey: (provider.apiKey ?? '').trim()
+  };
+}
+
+function sanitizeTranscriptionModel(model: TranscriptionModel): TranscriptionModel {
+  return {
+    id: model.id,
+    name: model.name,
+    type: model.type,
+    providerId: model.providerId ?? '',
+    model: model.model ?? '',
+    language: model.language ?? '',
+    ...(model.prompt !== undefined ? { prompt: model.prompt } : {}),
+    regexReplacements: validateModelReplacements(model.regexReplacements)
+  };
+}
+
+function sanitizeCleanupModel(model: CleanupModel): CleanupModel {
+  const type = model.type === 'vercel-chat' ? 'vercel-chat' : 'openai-chat';
+  const reasoningEffort: ReasoningEffort =
+    model.reasoningEffort && VALID_REASONING_EFFORTS.has(model.reasoningEffort)
+      ? model.reasoningEffort
+      : '';
+  return {
+    id: model.id,
+    name: model.name,
+    type,
+    providerId: model.providerId ?? '',
+    model: model.model ?? '',
+    ...(reasoningEffort ? { reasoningEffort } : {}),
+    ...(model.prompt !== undefined ? { prompt: model.prompt } : {}),
+    regexReplacements: validateModelReplacements(model.regexReplacements)
+  };
+}
+
+function reconcileModelsWithProviders(
+  transcriptionModels: TranscriptionModel[],
+  cleanupModels: CleanupModel[],
+  providers: ProviderConfig[]
+): { transcriptionModels: TranscriptionModel[]; cleanupModels: CleanupModel[] } {
+  const providerIds = new Set(providers.map((p) => p.id));
+  return {
+    transcriptionModels: transcriptionModels.map((m) => ({
+      ...m,
+      providerId: providerIds.has(m.providerId) ? m.providerId : ''
+    })),
+    cleanupModels: cleanupModels.map((m) => ({
+      ...m,
+      providerId: providerIds.has(m.providerId) ? m.providerId : ''
+    }))
+  };
+}
+
+function reconcileModesWithModels(
+  modes: ModeConfig[],
+  transcriptionModels: TranscriptionModel[],
+  cleanupModels: CleanupModel[]
+): ModeConfig[] {
+  const transcribeIds = new Set(transcriptionModels.map((m) => m.id));
+  const cleanupIds = new Set(cleanupModels.map((m) => m.id));
+
+  return modes.map((mode) => ({
+    ...mode,
+    transcriptionModelId: transcribeIds.has(mode.transcriptionModelId)
+      ? mode.transcriptionModelId
+      : '',
+    cleanupModelId: mode.cleanupModelId && cleanupIds.has(mode.cleanupModelId)
+      ? mode.cleanupModelId
+      : null
+  }));
+}
+
 export class SettingsStore extends EventEmitter {
   private readonly storeDir: string;
   private readonly settingsPath: string;
-  private readonly profilesPath: string;
+  private readonly providersPath: string;
+  private readonly modelsPath: string;
+  private readonly modesPath: string;
   private readonly textReplacementsDir: string;
   private readonly textReplacementsMetadata: string;
   private current: Settings;
@@ -38,7 +131,9 @@ export class SettingsStore extends EventEmitter {
     const paths = userDataPaths(electronUserDataDir);
     this.storeDir = paths.storeDir;
     this.settingsPath = paths.settings;
-    this.profilesPath = paths.profiles;
+    this.providersPath = paths.providers;
+    this.modelsPath = paths.models;
+    this.modesPath = paths.modes;
     this.textReplacementsDir = paths.textReplacementsDir;
     this.textReplacementsMetadata = paths.textReplacementsMetadata;
     this.current = this.load();
@@ -58,7 +153,9 @@ export class SettingsStore extends EventEmitter {
 
   ensureFile(): string {
     if (!readJsonFile(this.settingsPath)) this.saveAppSettings(this.current);
-    if (!readJsonFile(this.profilesPath)) this.saveProfiles(this.current);
+    if (!readJsonFile(this.providersPath)) this.saveProviders(this.current);
+    if (!readJsonFile(this.modelsPath)) this.saveModels(this.current);
+    if (!readJsonFile(this.modesPath)) this.saveModes(this.current);
     return this.settingsPath;
   }
 
@@ -72,13 +169,23 @@ export class SettingsStore extends EventEmitter {
         patch.textReplacementSetsRevision !== prev.textReplacementSetsRevision) {
       throw new Error('Rule set files changed outside Settings. Reload the Text replacements tab before saving.');
     }
-    const profiles = patch.profiles === undefined ? prev.profiles :
-      patch.profiles.map((profile) => ({
-        ...profile,
-        regexReplacements: validateProfileReplacements(profile.regexReplacements)
-      }));
+    const providers = patch.providers === undefined
+      ? prev.providers
+      : patch.providers.map(sanitizeProvider);
+    const rawTranscription = patch.transcriptionModels === undefined
+      ? prev.transcriptionModels
+      : patch.transcriptionModels.map(sanitizeTranscriptionModel);
+    const rawCleanup = patch.cleanupModels === undefined
+      ? prev.cleanupModels
+      : patch.cleanupModels.map(sanitizeCleanupModel);
+    const { transcriptionModels, cleanupModels } = reconcileModelsWithProviders(
+      rawTranscription, rawCleanup, providers
+    );
+    const rawModes = patch.modes === undefined ? prev.modes : patch.modes;
+    const modes = reconcileModesWithModels(rawModes, transcriptionModels, cleanupModels);
+    const activeModeId = patch.activeModeId ?? prev.activeModeId;
     const next: Settings = {
-      ...prev, ...patch, profiles, textReplacementSets,
+      ...prev, ...patch, providers, transcriptionModels, cleanupModels, modes, activeModeId, textReplacementSets,
       textReplacementSetsRevision: revision(textReplacementSets)
     };
     if (patch.textReplacementSets !== undefined) {
@@ -87,67 +194,164 @@ export class SettingsStore extends EventEmitter {
     }
     if (['toggleShortcut', 'cancelShortcut', 'audioFormat', 'useBuiltInMicOnly',
       'warmUpOnRecord', 'typingMode', 'copyToClipboard'].some((key) => key in patch)) this.saveAppSettings(next);
-    if (patch.profiles !== undefined || patch.activeProfileId !== undefined) this.saveProfiles(next);
+    if (patch.providers !== undefined) this.saveProviders(next);
+    const modelsChanged =
+      patch.providers !== undefined ||
+      patch.transcriptionModels !== undefined ||
+      patch.cleanupModels !== undefined;
+    if (modelsChanged) this.saveModels(next);
+    if (patch.modes !== undefined || patch.activeModeId !== undefined || modelsChanged) {
+      this.saveModes(next);
+    }
     this.current = next;
     this.emit('change', next, prev);
     return { ...next };
   }
 
-  updateActiveProfile(profile: ConnectionProfile, activeProfileId: string): Settings {
-    const prev = this.current;
-    const validatedProfile = {
-      ...profile,
-      regexReplacements: validateProfileReplacements(profile.regexReplacements)
-    };
-    const profiles = prev.profiles.some((p) => p.id === profile.id)
-      ? prev.profiles.map((p) => (p.id === profile.id ? validatedProfile : p))
-      : [...prev.profiles, validatedProfile];
-    const next: Settings = { ...prev, profiles, activeProfileId };
-    this.saveProfiles(next);
-    this.current = next;
-    this.emit('change', next, prev);
-    return { ...next };
-  }
-
-  /** Persist list order, names, additions, and deletions without writing the open form. */
-  updateProfileStructure(
-    incoming: ConnectionProfile[],
-    activeProfileId: string
-  ): Settings {
-    if (!Array.isArray(incoming) || !incoming.length ||
-        new Set(incoming.map((profile) => profile.id)).size !== incoming.length ||
-        !incoming.some((profile) => profile.id === activeProfileId)) {
-      throw new Error('Invalid profile list.');
+  updateActiveProvider(provider: ProviderConfig): Settings {
+    if (typeof provider.id !== 'string' || typeof provider.name !== 'string') {
+      throw new Error('A provider needs an ID and name.');
     }
     const prev = this.current;
-    const existing = new Map(prev.profiles.map((profile) => [profile.id, profile]));
-    const profiles = incoming.map((item) => {
+    const validated = sanitizeProvider(provider);
+    const providers = prev.providers.some((p) => p.id === validated.id)
+      ? prev.providers.map((p) => (p.id === validated.id ? validated : p))
+      : [...prev.providers, validated];
+    const next: Settings = { ...prev, providers };
+    this.saveProviders(next);
+    this.current = next;
+    this.emit('change', next, prev);
+    return { ...next };
+  }
+
+  /** Persist provider list order, names, additions, and deletions without writing the open form. */
+  updateProviderStructure(incoming: ProviderConfig[]): Settings {
+    if (!Array.isArray(incoming) ||
+        new Set(incoming.map((p) => p.id)).size !== incoming.length) {
+      throw new Error('Invalid provider list.');
+    }
+    const prev = this.current;
+    const existing = new Map(prev.providers.map((p) => [p.id, p]));
+    const providers = incoming.map((item) => {
       if (typeof item.id !== 'string' || typeof item.name !== 'string') {
-        throw new Error('A profile needs an ID and name.');
+        throw new Error('A provider needs an ID and name.');
       }
-      const saved = existing.get(item.id);
-      const source = saved ?? item;
+      const source = existing.get(item.id) ?? item;
+      return sanitizeProvider({ ...source, id: item.id, name: item.name });
+    });
+    const { transcriptionModels, cleanupModels } = reconcileModelsWithProviders(
+      prev.transcriptionModels, prev.cleanupModels, providers
+    );
+    const next: Settings = { ...prev, providers, transcriptionModels, cleanupModels };
+    this.saveProviders(next);
+    this.saveModels(next);
+    this.current = next;
+    this.emit('change', next, prev);
+    return { ...next };
+  }
+
+  updateActiveModel(kind: ModelKind, model: TranscriptionModel | CleanupModel): Settings {
+    const prev = this.current;
+    let transcriptionModels = prev.transcriptionModels;
+    let cleanupModels = prev.cleanupModels;
+
+    if (kind === 'transcribe') {
+      const validated = sanitizeTranscriptionModel(model as TranscriptionModel);
+      transcriptionModels = prev.transcriptionModels.some((m) => m.id === validated.id)
+        ? prev.transcriptionModels.map((m) => (m.id === validated.id ? validated : m))
+        : [...prev.transcriptionModels, validated];
+    } else {
+      const validated = sanitizeCleanupModel(model as CleanupModel);
+      cleanupModels = prev.cleanupModels.some((m) => m.id === validated.id)
+        ? prev.cleanupModels.map((m) => (m.id === validated.id ? validated : m))
+        : [...prev.cleanupModels, validated];
+    }
+
+    const reconciled = reconcileModelsWithProviders(transcriptionModels, cleanupModels, prev.providers);
+    const modes = reconcileModesWithModels(prev.modes, reconciled.transcriptionModels, reconciled.cleanupModels);
+    const next: Settings = { ...prev, ...reconciled, modes };
+    this.saveModels(next);
+    this.saveModes(next);
+    this.current = next;
+    this.emit('change', next, prev);
+    return { ...next };
+  }
+
+  /** Persist list order, names, additions, and deletions for one model category without writing the open form. */
+  updateModelStructure(kind: ModelKind, incoming: (TranscriptionModel | CleanupModel)[]): Settings {
+    if (!Array.isArray(incoming) ||
+        new Set(incoming.map((m) => m.id)).size !== incoming.length) {
+      throw new Error('Invalid model list.');
+    }
+
+    const prev = this.current;
+    let transcriptionModels = prev.transcriptionModels;
+    let cleanupModels = prev.cleanupModels;
+
+    if (kind === 'transcribe') {
+      const existing = new Map(prev.transcriptionModels.map((m) => [m.id, m]));
+      transcriptionModels = (incoming as TranscriptionModel[]).map((item) => {
+        if (typeof item.id !== 'string' || typeof item.name !== 'string') {
+          throw new Error('A model needs an ID and name.');
+        }
+        const source = existing.get(item.id) ?? item;
+        return sanitizeTranscriptionModel({ ...source, id: item.id, name: item.name });
+      });
+    } else {
+      const existing = new Map(prev.cleanupModels.map((m) => [m.id, m]));
+      cleanupModels = (incoming as CleanupModel[]).map((item) => {
+        if (typeof item.id !== 'string' || typeof item.name !== 'string') {
+          throw new Error('A model needs an ID and name.');
+        }
+        const source = existing.get(item.id) ?? item;
+        return sanitizeCleanupModel({ ...source, id: item.id, name: item.name });
+      });
+    }
+
+    const reconciled = reconcileModelsWithProviders(transcriptionModels, cleanupModels, prev.providers);
+    const modes = reconcileModesWithModels(prev.modes, reconciled.transcriptionModels, reconciled.cleanupModels);
+    const next: Settings = { ...prev, ...reconciled, modes };
+    this.saveModels(next);
+    this.saveModes(next);
+    this.current = next;
+    this.emit('change', next, prev);
+    return { ...next };
+  }
+
+  updateModes(incoming: ModeConfig[], activeModeId: string): Settings {
+    if (!Array.isArray(incoming) ||
+        new Set(incoming.map((m) => m.id)).size !== incoming.length ||
+        (incoming.length > 0 && !incoming.some((m) => m.id === activeModeId))) {
+      throw new Error('Invalid mode list.');
+    }
+    const prev = this.current;
+    const validated: ModeConfig[] = incoming.map((mode) => {
+      if (typeof mode.id !== 'string' || typeof mode.name !== 'string') {
+        throw new Error('A mode needs an ID and name.');
+      }
       return {
-        ...source,
-        id: item.id,
-        name: item.name,
-        regexReplacements: validateProfileReplacements(source.regexReplacements)
+        id: mode.id,
+        name: mode.name,
+        transcriptionModelId: typeof mode.transcriptionModelId === 'string' ? mode.transcriptionModelId : '',
+        cleanupModelId: typeof mode.cleanupModelId === 'string' && mode.cleanupModelId ? mode.cleanupModelId : null
       };
     });
-    const next: Settings = { ...prev, profiles, activeProfileId };
-    this.saveProfiles(next);
+    const modes = reconcileModesWithModels(validated, prev.transcriptionModels, prev.cleanupModels);
+    const nextActiveId = modes.some((m) => m.id === activeModeId) ? activeModeId : '';
+    const next: Settings = { ...prev, modes, activeModeId: nextActiveId };
+    this.saveModes(next);
     this.current = next;
     this.emit('change', next, prev);
     return { ...next };
   }
 
-  setActiveProfileId(id: string): Settings {
-    if (!this.current.profiles.some((profile) => profile.id === id)) {
-      throw new Error('Profile not found.');
+  setActiveModeId(id: string): Settings {
+    if (!this.current.modes.some((mode) => mode.id === id)) {
+      throw new Error('Mode not found.');
     }
     const prev = this.current;
-    const next = { ...prev, activeProfileId: id };
-    this.saveProfiles(next);
+    const next = { ...prev, activeModeId: id };
+    this.saveModes(next);
     this.current = next;
     this.emit('change', next, prev);
     return { ...next };
@@ -168,18 +372,45 @@ export class SettingsStore extends EventEmitter {
 
   private load(): Settings {
     const appSettings = readJsonFile<Partial<AppSettings>>(this.settingsPath) ?? {};
-    const profilesData = readJsonFile<Partial<ProfilesData>>(this.profilesPath) ?? {};
+    const providersData = readJsonFile<Partial<ProvidersData>>(this.providersPath) ?? {};
+    const modelsData = readJsonFile<Partial<ModelsData>>(this.modelsPath) ?? {};
+    const modesData = readJsonFile<Partial<ModesData>>(this.modesPath) ?? {};
     const textReplacementSetErrors: Settings['textReplacementSetErrors'] = [];
     const textReplacementSets = readTextReplacementSets(this.textReplacementsDir,
       this.textReplacementsMetadata, (error) => textReplacementSetErrors.push(error));
+
+    const providers = (
+      Array.isArray(providersData.providers)
+        ? providersData.providers
+        : [{ ...DEFAULT_PROVIDER }]
+    ).map(sanitizeProvider);
+
+    const rawTranscription = (
+      Array.isArray(modelsData.transcriptionModels)
+        ? modelsData.transcriptionModels
+        : [{ ...DEFAULT_TRANSCRIBE_MODEL, providerId: providers[0]?.id ?? '', regexReplacements: [] }]
+    ).map(sanitizeTranscriptionModel);
+    const rawCleanup = (modelsData.cleanupModels ?? []).map(sanitizeCleanupModel);
+    const { transcriptionModels, cleanupModels } = reconcileModelsWithProviders(
+      rawTranscription, rawCleanup, providers
+    );
+
+    const rawModes = Array.isArray(modesData.modes)
+      ? modesData.modes
+      : [{ ...DEFAULT_MODE, transcriptionModelId: transcriptionModels[0]?.id ?? '' }];
+    const modes = reconcileModesWithModels(rawModes, transcriptionModels, cleanupModels);
+    const activeModeId = modes.some((m) => m.id === modesData.activeModeId)
+      ? modesData.activeModeId!
+      : (modes[0]?.id ?? '');
+
     return {
       ...DEFAULTS,
       ...appSettings,
-      ...profilesData,
-      profiles: (profilesData.profiles ?? DEFAULTS.profiles).map((profile) => ({
-        ...profile,
-        regexReplacements: validateProfileReplacements(profile.regexReplacements)
-      })),
+      providers,
+      transcriptionModels,
+      cleanupModels,
+      modes,
+      activeModeId,
       textReplacementSets,
       textReplacementSetErrors,
       textReplacementSetsRevision: revision(textReplacementSets)
@@ -211,10 +442,25 @@ export class SettingsStore extends EventEmitter {
     };
   }
 
-  private saveProfiles(settings: ProfilesData): void {
-    writeJsonAtomic(this.profilesPath, {
-      profiles: settings.profiles,
-      activeProfileId: settings.activeProfileId
+  private saveProviders(settings: ProvidersData): void {
+    writeJsonAtomic(this.providersPath, {
+      providers: settings.providers
+    });
+    this.fsyncDirectoryBestEffort(this.storeDir);
+  }
+
+  private saveModels(settings: ModelsData): void {
+    writeJsonAtomic(this.modelsPath, {
+      transcriptionModels: settings.transcriptionModels,
+      cleanupModels: settings.cleanupModels
+    });
+    this.fsyncDirectoryBestEffort(this.storeDir);
+  }
+
+  private saveModes(settings: ModesData): void {
+    writeJsonAtomic(this.modesPath, {
+      modes: settings.modes,
+      activeModeId: settings.activeModeId
     });
     this.fsyncDirectoryBestEffort(this.storeDir);
   }

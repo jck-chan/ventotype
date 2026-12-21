@@ -1,13 +1,18 @@
 import {
-  activeProfile,
-  ConnectionProfile,
-  DEFAULT_CHAT_EXECUTION_MESSAGE,
-  DEFAULT_TRANSCRIPTION_PROMPT,
+  activeMode,
+  CleanupModel,
+  DEFAULT_CLEANUP_PROMPT,
   DEFAULT_MODELS,
+  DEFAULT_TRANSCRIPTION_PROMPT,
   EndpointType,
+  ProviderConfig,
+  resolveProvider,
+  resolveTranscriptionModel,
+  Settings,
   TranscribeResult,
-  Settings
+  TranscriptionModel
 } from '@shared/types';
+import { applyModelReplacements } from '@shared/model-replacements';
 import { log } from './logger';
 import { createGateway } from '@ai-sdk/gateway';
 import { generateText, transcribe as transcribeAudio } from 'ai';
@@ -19,10 +24,10 @@ export interface TranscribeInput {
 
 /** Log tag and user-facing name per endpoint type — chat calls aren't Whisper calls. */
 const API_LABEL: Record<EndpointType, { tag: string; name: string }> = {
-  'openai-transcribe':     { tag: 'whisper', name: 'Whisper API' },
-  'openai-chat':           { tag: 'chat',    name: 'Chat API' },
-  'vercel-transcribe':     { tag: 'vercel-stt', name: 'Vercel transcription' },
-  'vercel-chat':           { tag: 'vercel-chat', name: 'Vercel chat completions' }
+  'openai-transcribe': { tag: 'whisper', name: 'Whisper API' },
+  'openai-chat':       { tag: 'chat', name: 'Chat API' },
+  'vercel-transcribe': { tag: 'vercel-stt', name: 'Vercel transcription' },
+  'vercel-chat':       { tag: 'vercel-chat', name: 'Vercel chat completions' }
 };
 
 function isChatType(type: EndpointType): boolean {
@@ -35,10 +40,12 @@ export class Transcriber {
   /** Fire-and-forget ping that triggers lazy model loading on the server. */
   warmUp(): void {
     const s = this.getSettings();
-    const profile = activeProfile(s);
-    if (!s.warmUpOnRecord || !profile.baseURL) return;
-    const { tag } = API_LABEL[profile.type];
-    this.post(profile, createSilentWav(), 'audio/wav')
+    const model = resolveTranscriptionModel(s, activeMode(s));
+    if (!model) return;
+    const provider = resolveProvider(s, model);
+    if (!s.warmUpOnRecord || !provider?.baseURL) return;
+    const { tag } = API_LABEL[model.type];
+    this.post(model, provider, createSilentWav(), 'audio/wav')
       .then(({ response, elapsed }) => {
         log.info(`[${tag}] ← ${response.status} ${response.statusText}  (${elapsed}ms)  0 chars`);
       })
@@ -50,13 +57,14 @@ export class Transcriber {
   /** The same result powers dictation and Playground; dictation requests strict errors. */
   async transcribe(
     input: TranscribeInput,
-    profile: ConnectionProfile,
+    model: TranscriptionModel,
     options: { signal?: AbortSignal; throwOnError?: boolean } = {}
   ): Promise<TranscribeResult> {
-    if (!profile.baseURL) throw new Error('Missing base URL for this profile.');
+    const provider = resolveProvider(this.getSettings(), model);
+    if (!provider?.baseURL) throw new Error('Missing provider or base URL for this transcription model.');
 
-    const { tag, name } = API_LABEL[profile.type];
-    const { response, elapsed, endpoint } = await this.post(profile, input.audio, input.mimeType, options.signal);
+    const { tag, name } = API_LABEL[model.type];
+    const { response, elapsed, endpoint } = await this.post(model, provider, input.audio, input.mimeType, options.signal);
     const bodyText = await safeText(response);
 
     let raw: unknown = bodyText;
@@ -69,15 +77,18 @@ export class Transcriber {
     }
 
     if (response.ok && parseError && options.throwOnError) throw parseError;
-    const text = response.ok
-      ? isChatType(profile.type)
+    const rawText = response.ok
+      ? isChatType(model.type)
         ? chatText(raw as TranscriptionPayload)
         : ((raw as TranscriptionPayload)?.text ?? '').trim()
+      : '';
+    const text = response.ok
+      ? applyModelReplacements(rawText, model.regexReplacements).trim()
       : '';
 
     if (response.ok) {
       log.info(`[${tag}] ← ${response.status} OK  (${elapsed}ms)  ${text.length} chars\n`);
-    } else if (isChatType(profile.type) && isEmptyCompletionError(response.status, bodyText)) {
+    } else if (isChatType(model.type) && isEmptyCompletionError(response.status, bodyText)) {
       log.info(`[${tag}] ← ${response.status} (model returned nothing)  (${elapsed}ms)  0 chars`);
     } else {
       log.error(`[${tag}] ← ${response.status} ${response.statusText}  (${elapsed}ms)  body: ${bodyText}`);
@@ -95,62 +106,103 @@ export class Transcriber {
     };
   }
 
+  /** Sends transcribed text to an AI text-cleanup model and applies its regex replacements. */
+  async cleanText(
+    inputText: string,
+    model: CleanupModel,
+    options: { signal?: AbortSignal; throwOnError?: boolean } = {}
+  ): Promise<TranscribeResult> {
+    const provider = resolveProvider(this.getSettings(), model);
+    if (!provider?.baseURL) throw new Error('Missing provider or base URL for this text cleanup model.');
+
+    const { name } = API_LABEL[model.type];
+    const { response, elapsed, endpoint } = await this.postCleanup(model, provider, inputText, options.signal);
+    const bodyText = await safeText(response);
+
+    let raw: unknown = bodyText;
+    let parseError: unknown;
+    try {
+      raw = bodyText ? JSON.parse(bodyText) : null;
+    } catch (error) {
+      parseError = error;
+    }
+
+    if (response.ok && parseError && options.throwOnError) throw parseError;
+    const rawText = response.ok ? chatText(raw as TranscriptionPayload) : '';
+    const text = response.ok
+      ? applyModelReplacements(rawText, model.regexReplacements).trim()
+      : '';
+
+    if (response.ok) {
+      log.info(`[cleanup] ← ${response.status} OK  (${elapsed}ms)  ${text.length} chars\n`);
+    } else if (isEmptyCompletionError(response.status, bodyText)) {
+      log.info(`[cleanup] ← ${response.status} (model returned nothing)  (${elapsed}ms)  0 chars`);
+    } else {
+      log.error(`[cleanup] ← ${response.status} ${response.statusText}  (${elapsed}ms)  body: ${bodyText}`);
+      if (options.throwOnError) throw new Error(`Cleanup ${name} ${response.status}: ${bodyText || response.statusText}`);
+    }
+
+    return {
+      text,
+      raw,
+      ok: response.ok,
+      status: response.status,
+      statusText: response.statusText,
+      endpoint,
+      elapsedMs: elapsed
+    };
+  }
+
   /** Shared HTTP plumbing used by both warm-up and transcription. Logs the request. */
   private async post(
-    profile: ConnectionProfile,
+    modelConfig: TranscriptionModel,
+    provider: ProviderConfig,
     audioData: Uint8Array | ArrayBuffer,
     mimeType: string,
     signal?: AbortSignal
   ): Promise<{ response: Response; elapsed: number; endpoint: string }> {
-    if (profile.type === 'vercel-transcribe' || profile.type === 'vercel-chat') {
-      return this.postVercel(profile, audioData, mimeType, signal);
+    if (modelConfig.type === 'vercel-transcribe' || modelConfig.type === 'vercel-chat') {
+      return this.postVercel(modelConfig, provider, audioData, mimeType, signal);
     }
-    const base     = profile.baseURL.replace(/\/$/, '');
-    const model    = profile.model || DEFAULT_MODELS[profile.type];
-    const language = profile.language || undefined;
+    const base     = provider.baseURL.replace(/\/$/, '');
+    const model    = modelConfig.model || DEFAULT_MODELS[modelConfig.type];
+    const language = modelConfig.language || undefined;
     const ext      = mimeToExtension(mimeType);
     const sizeKB   = (audioData.byteLength / 1024).toFixed(1);
-    const chat     = profile.type === 'openai-chat';
+    const chat     = modelConfig.type === 'openai-chat';
     const endpoint = chat ? `${base}/chat/completions` : `${base}/audio/transcriptions`;
 
     log.info(
-      `[${API_LABEL[profile.type].tag}] → ${endpoint}` +
+      `[${API_LABEL[modelConfig.type].tag}] → ${endpoint}` +
       `  model: ${model}  |  lang: ${language || 'auto'}  |  fmt: ${ext}  |  size: ${sizeKB} KB` +
       `  |  mode: ${chat ? 'chat' : 'multipart'}`
     );
 
     const headers: Record<string, string> = {};
-    if (profile.apiKey) headers['Authorization'] = `Bearer ${profile.apiKey}`;
+    if (provider.apiKey) headers['Authorization'] = `Bearer ${provider.apiKey}`;
 
     let body: BodyInit;
     if (chat) {
-      // Multimodal chat models (Gemini, GPT-4o-audio) have no /audio/transcriptions
-      // route at all — the audio rides along as a content part of a normal chat turn
-      // and the transcript comes back as the assistant message. The rules go in the
-      // system message and the audio travels with a short execution message: models treat
-      // a system prompt as background, so the cue to actually produce the transcript
-      // has to come from the human turn.
       headers['Content-Type'] = 'application/json';
       body = JSON.stringify({
         model,
         messages: [
-          { role: 'system', content: transcriptionPrompt(profile) },
+          { role: 'system', content: TASK_SYSTEM_PROMPT },
           {
             role: 'user',
             content: [
-              { type: 'text', text: chatExecutionMessage(profile) },
+              { type: 'text', text: transcriptionPrompt(modelConfig) },
               { type: 'input_audio', input_audio: { data: toBase64(audioData), format: ext } }
             ]
           }
         ]
       });
     } else {
-      // Transcription endpoints use OpenAI-compatible multipart form-data.
       const form = new FormData();
       form.append('file', new Blob([audioData as BlobPart], { type: mimeType }), `audio.${ext}`);
       form.append('model', model);
       if (language) form.append('language', language);
-      if (whisperPrompt(profile)) form.append('prompt', whisperPrompt(profile));
+      if (whisperPrompt(modelConfig)) form.append('prompt', whisperPrompt(modelConfig));
       form.append('response_format', 'json');
       body = form;
     }
@@ -166,30 +218,104 @@ export class Transcriber {
     return { response, elapsed: Date.now() - t0, endpoint };
   }
 
+  /** HTTP / Vercel AI SDK plumbing for AI text cleanup models. */
+  private async postCleanup(
+    modelConfig: CleanupModel,
+    provider: ProviderConfig,
+    inputText: string,
+    signal?: AbortSignal
+  ): Promise<{ response: Response; elapsed: number; endpoint: string }> {
+    const base = provider.baseURL.replace(/\/$/, '');
+    const model = modelConfig.model || DEFAULT_MODELS[modelConfig.type];
+    const userMessage = cleanupUserMessage(modelConfig, inputText);
+    const reasoningEffort = modelConfig.reasoningEffort || undefined;
+
+    if (modelConfig.type === 'vercel-chat') {
+      const gateway = createGateway({ apiKey: provider.apiKey, baseURL: base });
+      const endpoint = `${base}/language-model`;
+      const t0 = Date.now();
+      log.info(
+        `[cleanup] → ${endpoint}  model: ${model}` +
+        `${reasoningEffort ? `  |  reasoning: ${reasoningEffort}` : ''}  |  input: ${inputText.length} chars`
+      );
+      try {
+        const result = await generateText({
+          model: gateway(model),
+          instructions: TASK_SYSTEM_PROMPT,
+          messages: [{ role: 'user', content: userMessage }],
+          ...(reasoningEffort ? { reasoning: reasoningEffort } : {}),
+          abortSignal: signal
+        });
+        return {
+          response: Response.json({ choices: [{ message: { content: result.text } }], gatewayResponse: result.response.body }),
+          elapsed: Date.now() - t0,
+          endpoint
+        };
+      } catch (error) {
+        if (signal?.aborted) throw error;
+        const failure = error as { statusCode?: number; message?: string };
+        const status = failure.statusCode && failure.statusCode >= 400 && failure.statusCode <= 599 ? failure.statusCode : 502;
+        return {
+          response: Response.json({ error: { message: failure.message ?? String(error) } }, { status }),
+          elapsed: Date.now() - t0,
+          endpoint
+        };
+      }
+    }
+
+    const endpoint = `${base}/chat/completions`;
+    log.info(
+      `[cleanup] → ${endpoint}  model: ${model}` +
+      `${reasoningEffort ? `  |  reasoning: ${reasoningEffort}` : ''}  |  input: ${inputText.length} chars`
+    );
+
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (provider.apiKey) headers['Authorization'] = `Bearer ${provider.apiKey}`;
+
+    const t0 = Date.now();
+    const response = await fetch(endpoint, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        model,
+        ...(reasoningEffort ? { reasoning_effort: reasoningEffort } : {}),
+        messages: [
+          { role: 'system', content: TASK_SYSTEM_PROMPT },
+          { role: 'user', content: userMessage }
+        ]
+      }),
+      signal
+    });
+
+    return { response, elapsed: Date.now() - t0, endpoint };
+  }
+
   /** Vercel audio uses the AI SDK transport, not its OpenAI-compatible /v1 routes. */
   private async postVercel(
-    profile: ConnectionProfile,
+    modelConfig: TranscriptionModel,
+    provider: ProviderConfig,
     audioData: Uint8Array | ArrayBuffer,
     mimeType: string,
     signal?: AbortSignal
   ): Promise<{ response: Response; elapsed: number; endpoint: string }> {
-    const gateway = createGateway({ apiKey: profile.apiKey, baseURL: profile.baseURL.replace(/\/$/, '') });
-    const chat = profile.type === 'vercel-chat';
-    const model = profile.model || DEFAULT_MODELS[profile.type];
-    const endpoint = `${profile.baseURL.replace(/\/$/, '')}/${chat ? 'language-model' : 'transcription-model'}`;
+    const base = provider.baseURL.replace(/\/$/, '');
+    const gateway = createGateway({ apiKey: provider.apiKey, baseURL: base });
+    const chat = modelConfig.type === 'vercel-chat';
+    const model = modelConfig.model || DEFAULT_MODELS[modelConfig.type];
+    const endpoint = `${base}/${chat ? 'language-model' : 'transcription-model'}`;
     const audio = audioData instanceof Uint8Array ? audioData : new Uint8Array(audioData);
     const t0 = Date.now();
-    log.info(`[${API_LABEL[profile.type].tag}] → ${endpoint}  model: ${model}  |  fmt: ${mimeType}  |  size: ${(audio.byteLength / 1024).toFixed(1)} KB`);
+    log.info(`[${API_LABEL[modelConfig.type].tag}] → ${endpoint}  model: ${model}  |  fmt: ${mimeType}  |  size: ${(audio.byteLength / 1024).toFixed(1)} KB`);
 
     try {
       if (chat) {
         const result = await generateText({
           model: gateway(model),
-          instructions: transcriptionPrompt(profile),
+          instructions: TASK_SYSTEM_PROMPT,
           messages: [{
             role: 'user',
             content: [
-              { type: 'text', text: chatExecutionMessage(profile) },
+              { type: 'text', text: transcriptionPrompt(modelConfig) },
               { type: 'file', data: audio, mediaType: mimeType }
             ]
           }],
@@ -202,8 +328,8 @@ export class Transcriber {
         };
       }
 
-      const language = profile.language?.trim();
-      const prompt = whisperPrompt(profile);
+      const language = modelConfig.language?.trim();
+      const prompt = whisperPrompt(modelConfig);
       const result = await transcribeAudio({
         model: gateway.transcriptionModel(model),
         audio,
@@ -258,47 +384,34 @@ function isEmptyCompletionError(status: number, body: string): boolean {
 /** Pulls the assistant's reply out of a Chat Completions response. */
 function chatText(payload: TranscriptionPayload): string {
   const content = payload.choices?.[0]?.message?.content;
-  if (typeof content === 'string') return extractTranscript(content);
+  if (typeof content === 'string') return content.trim();
   if (Array.isArray(content)) {
-    return extractTranscript(
-      content.map((part) => (typeof part === 'string' ? part : part?.text ?? '')).join('')
-    );
+    return content
+      .map((part) => (typeof part === 'string' ? part : part?.text ?? ''))
+      .join('')
+      .trim();
   }
   return '';
 }
 
-/** Delimiter the built-in chat prompt asks the model to wrap the transcript in. */
-const TRANSCRIPT_TAG = '<|t|>';
-
 /**
- * Chat models like to wrap the transcript in a preamble ("Sure, here's the
- * transcript:") or a code fence, so the built-in prompt asks for it between two
- * `<|t|>` tags and everything outside them is dropped. Without both tags — a
- * custom prompt, or a model that ignored them — the whole reply is the transcript.
- */
-function extractTranscript(text: string): string {
-  const start = text.indexOf(TRANSCRIPT_TAG);
-  if (start === -1) return text.trim();
-  const inner = start + TRANSCRIPT_TAG.length;
-  const close = text.indexOf(TRANSCRIPT_TAG, inner);
-  return close === -1 ? text.trim() : text.slice(inner, close).trim();
-}
-
-/**
- * The chat route has no `language` parameter, so the profile's language becomes
+ * The chat route has no `language` parameter, so the model's language becomes
  * part of the instruction instead.
  */
-function transcriptionPrompt(profile: ConnectionProfile): string {
-  const prompt = profile.prompt?.trim() || DEFAULT_TRANSCRIPTION_PROMPT;
-  const language = (profile.language ?? '').trim();
+function transcriptionPrompt(model: TranscriptionModel): string {
+  const prompt = model.prompt?.trim() || DEFAULT_TRANSCRIPTION_PROMPT;
+  const language = (model.language ?? '').trim();
   return language
     ? `${prompt}\n\nThe speech is in ${language}; transcribe it in that language.`
     : prompt;
 }
 
-/** The user turn sent with the audio on `openai-chat` profiles. */
-function chatExecutionMessage(profile: ConnectionProfile): string {
-  return profile.executionMessage?.trim() || DEFAULT_CHAT_EXECUTION_MESSAGE;
+const TASK_SYSTEM_PROMPT = 'Do the following task.';
+
+/** User message for AI text cleanup models: combines the instruction with the transcribed text. */
+function cleanupUserMessage(model: CleanupModel, inputText: string): string {
+  const instruction = model.prompt?.trim() || DEFAULT_CLEANUP_PROMPT;
+  return `${instruction}\n\n<text>\n${inputText}\n</text>`;
 }
 
 /**
@@ -306,8 +419,8 @@ function chatExecutionMessage(profile: ConnectionProfile): string {
  * continuation cue) rather than instructing the model — so unlike the chat
  * prompt, an empty field means "send nothing," not a built-in default.
  */
-function whisperPrompt(profile: ConnectionProfile): string {
-  return profile.prompt?.trim() ?? '';
+function whisperPrompt(model: TranscriptionModel): string {
+  return model.prompt?.trim() ?? '';
 }
 
 function toBase64(data: Uint8Array | ArrayBuffer): string {

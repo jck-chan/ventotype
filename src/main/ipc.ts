@@ -1,6 +1,17 @@
 import { ipcMain, IpcMainInvokeEvent, shell, app, BrowserWindow, dialog } from 'electron';
 import { IPC } from '@shared/ipc-channels';
-import { ConnectionProfile, EndpointType, Settings } from '@shared/types';
+import {
+  CleanupModel,
+  EndpointType,
+  ModeConfig,
+  ModelKind,
+  PlaygroundRunResult,
+  ProviderConfig,
+  resolveCleanupModel,
+  resolveTranscriptionModel,
+  Settings,
+  TranscriptionModel
+} from '@shared/types';
 import { PermissionId } from '@shared/permissions';
 import { SettingsStore } from './services/settings-store';
 import { DictationController } from './services/dictation-controller';
@@ -35,7 +46,7 @@ async function listOpenRouterModels(baseURL: string, apiKey: string): Promise<st
 
 async function listVercelModels(baseURL: string, type: EndpointType): Promise<string[]> {
   const url = new URL('/v1/models', baseURL);
-  // The model catalog is public. Sending an invalid profile key makes it return 401.
+  // The model catalog is public. Sending an invalid model key makes it return 401.
   const res = await fetch(url);
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const data = await res.json() as { data?: { id: string; type?: string }[] };
@@ -78,26 +89,41 @@ export function registerIpcHandlers(
     store.update(patch)
   );
   ipcMain.handle(
-    IPC.Settings.SaveActiveProfile,
-    (_e: IpcMainInvokeEvent, profile: ConnectionProfile, activeProfileId: string) =>
-      store.updateActiveProfile(profile, activeProfileId)
+    IPC.Settings.SaveActiveProvider,
+    (_e: IpcMainInvokeEvent, provider: ProviderConfig) =>
+      store.updateActiveProvider(provider)
   );
   ipcMain.handle(
-    IPC.Settings.SaveProfileStructure,
-    (_e: IpcMainInvokeEvent, profiles: ConnectionProfile[], activeProfileId: string) =>
-      store.updateProfileStructure(profiles, activeProfileId)
+    IPC.Settings.SaveProviderStructure,
+    (_e: IpcMainInvokeEvent, providers: ProviderConfig[]) =>
+      store.updateProviderStructure(providers)
   );
-  ipcMain.handle(IPC.Settings.SetActiveProfile, (_e: IpcMainInvokeEvent, id: string) =>
-    store.setActiveProfileId(id)
+  ipcMain.handle(
+    IPC.Settings.SaveActiveModel,
+    (_e: IpcMainInvokeEvent, kind: ModelKind, model: TranscriptionModel | CleanupModel) =>
+      store.updateActiveModel(kind, model)
   );
-  ipcMain.handle(IPC.Settings.ConfirmDiscardProfile, (event: IpcMainInvokeEvent) => {
+  ipcMain.handle(
+    IPC.Settings.SaveModelStructure,
+    (_e: IpcMainInvokeEvent, kind: ModelKind, models: (TranscriptionModel | CleanupModel)[]) =>
+      store.updateModelStructure(kind, models)
+  );
+  ipcMain.handle(
+    IPC.Settings.SaveModes,
+    (_e: IpcMainInvokeEvent, modes: ModeConfig[], activeModeId: string) =>
+      store.updateModes(modes, activeModeId)
+  );
+  ipcMain.handle(IPC.Settings.SetActiveMode, (_e: IpcMainInvokeEvent, id: string) =>
+    store.setActiveModeId(id)
+  );
+  ipcMain.handle(IPC.Settings.ConfirmDiscardModel, (event: IpcMainInvokeEvent) => {
     const win = BrowserWindow.fromWebContents(event.sender);
     if (!win) return false;
     return dialog.showMessageBoxSync(win, {
       type: 'warning',
-      title: 'Unsaved profile',
-      message: 'You have unsaved profile changes.',
-      detail: 'Switch profiles and discard these changes?',
+      title: 'Unsaved model',
+      message: 'You have unsaved model changes.',
+      detail: 'Switch models and discard these changes?',
       buttons: ['Keep Editing', 'Discard Changes'],
       defaultId: 0,
       cancelId: 0,
@@ -173,15 +199,33 @@ export function registerIpcHandlers(
     }
   );
 
-  // Playground: transcribe an in-app recording or dropped file against any
-  // saved profile (not necessarily the active one) and hand back the raw
-  // response for inspection.
+  // Playground: run a saved Mode (transcription + optional AI text cleanup)
+  // against an in-app recording or dropped file and hand back the raw responses.
   ipcMain.handle(
     IPC.Playground.Transcribe,
-    (_e: IpcMainInvokeEvent, audio: ArrayBuffer, mimeType: string, profileId: string) => {
-      const profile = store.value.profiles.find((p) => p.id === profileId);
-      if (!profile) throw new Error('Profile not found. Save it in Profiles first.');
-      return transcriber.transcribe({ audio, mimeType }, profile);
+    async (_e: IpcMainInvokeEvent, audio: ArrayBuffer, mimeType: string, modeId: string): Promise<PlaygroundRunResult> => {
+      const settings = store.value;
+      const mode = settings.modes.find((m) => m.id === modeId);
+      if (!mode) throw new Error('Mode not found.');
+      const transcriptionModel = resolveTranscriptionModel(settings, mode);
+      if (!transcriptionModel) throw new Error('No transcription model selected for this mode.');
+      const result = await transcriber.transcribe({ audio, mimeType }, transcriptionModel);
+      if (!result.ok || !result.text) return result;
+
+      const cleanupModel = resolveCleanupModel(settings, mode);
+      if (!cleanupModel) return result;
+
+      const cleanup = await transcriber.cleanText(result.text, cleanupModel);
+      return {
+        ...result,
+        text: cleanup.ok ? cleanup.text : result.text,
+        ok: cleanup.ok,
+        status: cleanup.status,
+        statusText: cleanup.statusText,
+        elapsedMs: result.elapsedMs + cleanup.elapsedMs,
+        raw: { transcription: result.raw, cleanup: cleanup.raw },
+        cleanup
+      };
     }
   );
 }

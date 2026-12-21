@@ -1,5 +1,13 @@
 import { EventEmitter } from 'node:events';
-import { activeProfile, DictationError, DictationState, RecordOptions, Settings } from '@shared/types';
+import {
+  activeMode,
+  DictationError,
+  DictationState,
+  RecordOptions,
+  resolveCleanupModel,
+  resolveTranscriptionModel,
+  Settings
+} from '@shared/types';
 import { Transcriber } from './transcriber';
 import { Typer } from './typer';
 import { log } from './logger';
@@ -15,7 +23,7 @@ type ControllerEvents = {
 export class DictationController extends EventEmitter {
   private state: DictationState = 'idle';
   private lastError: DictationError | null = null;
-  /** Live only while a transcription request is in flight, so cancel can abort it. */
+  /** Live only while a transcription/cleanup request is in flight, so cancel can abort it. */
   private transcribeAbort: AbortController | null = null;
 
   constructor(
@@ -75,19 +83,49 @@ export class DictationController extends EventEmitter {
 
   async handleAudio(audio: ArrayBuffer, mimeType: string): Promise<void> {
     if (this.state !== 'recording') return;
-    const profile = activeProfile(this.getSettings());
+    const settings = this.getSettings();
+    const mode = activeMode(settings);
+    const transcriptionModel = resolveTranscriptionModel(settings, mode);
+    if (!mode || !transcriptionModel) {
+      const message = !mode
+        ? 'No active mode configured.'
+        : 'No transcription model selected for the active mode.';
+      log.error('[dictation]', message);
+      this.setState('error', message);
+      setTimeout(() => {
+        if (this.state === 'error') this.setState('idle');
+      }, 2500);
+      return;
+    }
+    const cleanupModel = resolveCleanupModel(settings, mode);
     this.setState('transcribing');
     const abort = new AbortController();
     this.transcribeAbort = abort;
     try {
-      const { text } = await this.transcriber.transcribe(
-        { audio, mimeType }, profile, { signal: abort.signal, throwOnError: true });
+      const transcribed = await this.transcriber.transcribe(
+        { audio, mimeType },
+        transcriptionModel,
+        { signal: abort.signal, throwOnError: true }
+      );
       // A cancel that landed while the reply was on the wire: cancel() already
       // put us back to idle, so don't type what came back.
       if (abort.signal.aborted) return;
+      let text = transcribed.text;
       if (!text) { this.setState('idle'); return; }
+
+      if (cleanupModel) {
+        const cleaned = await this.transcriber.cleanText(
+          text,
+          cleanupModel,
+          { signal: abort.signal, throwOnError: true }
+        );
+        if (abort.signal.aborted) return;
+        text = cleaned.text;
+        if (!text) { this.setState('idle'); return; }
+      }
+
       this.setState('typing');
-      await this.typer.type(text, profile);
+      await this.typer.type(text);
       this.setState('idle');
     } catch (err) {
       if (abort.signal.aborted) return; // cancelled on purpose — not a failure to report

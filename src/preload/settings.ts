@@ -8,12 +8,18 @@ import { contextBridge, ipcRenderer } from 'electron';
 contextBridge.exposeInMainWorld('settingsAPI', {
   get: () => ipcRenderer.invoke('settings:get'),
   set: (patch: unknown) => ipcRenderer.invoke('settings:set', patch),
-  saveActiveProfile: (profile: unknown, activeProfileId: unknown) =>
-    ipcRenderer.invoke('settings:save-active-profile', profile, activeProfileId),
-  saveProfileStructure: (profiles: unknown, activeProfileId: unknown) =>
-    ipcRenderer.invoke('settings:save-profile-structure', profiles, activeProfileId),
-  setActiveProfile: (id: string) => ipcRenderer.invoke('settings:set-active-profile', id),
-  confirmDiscardProfile: () => ipcRenderer.invoke('settings:confirm-discard-profile'),
+  saveActiveProvider: (provider: unknown) =>
+    ipcRenderer.invoke('settings:save-active-provider', provider),
+  saveProviderStructure: (providers: unknown) =>
+    ipcRenderer.invoke('settings:save-provider-structure', providers),
+  saveActiveModel: (kind: string, model: unknown) =>
+    ipcRenderer.invoke('settings:save-active-model', kind, model),
+  saveModelStructure: (kind: string, models: unknown) =>
+    ipcRenderer.invoke('settings:save-model-structure', kind, models),
+  saveModes: (modes: unknown, activeModeId: unknown) =>
+    ipcRenderer.invoke('settings:save-modes', modes, activeModeId),
+  setActiveMode: (id: string) => ipcRenderer.invoke('settings:set-active-mode', id),
+  confirmDiscardModel: () => ipcRenderer.invoke('settings:confirm-discard-model'),
   setDirty: (dirty: boolean) => ipcRenderer.send('settings:set-dirty', dirty),
   openTextReplacementsFolder: () => ipcRenderer.invoke('text-replacements:open-folder'),
   createTextReplacementSet: () => ipcRenderer.invoke('text-replacements:create-set'),
@@ -37,6 +43,6 @@ contextBridge.exposeInMainWorld('settingsAPI', {
   getPermissions: () => ipcRenderer.invoke('permissions:get-all'),
   requestPermission: (id: string) => ipcRenderer.invoke('permissions:request', id),
   openPermissionSettings: (id: string) => ipcRenderer.invoke('permissions:open-settings', id),
-  playgroundTranscribe: (audio: ArrayBuffer, mimeType: string, profileId: string) =>
-    ipcRenderer.invoke('playground:transcribe', audio, mimeType, profileId)
+  playgroundTranscribe: (audio: ArrayBuffer, mimeType: string, modeId: string) =>
+    ipcRenderer.invoke('playground:transcribe', audio, mimeType, modeId)
 });

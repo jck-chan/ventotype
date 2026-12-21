@@ -3,9 +3,8 @@ import { execFile } from 'node:child_process';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import koffi from 'koffi';
-import { ConnectionProfile, Settings } from '@shared/types';
+import { Settings } from '@shared/types';
 import { applyTextReplacements } from '@shared/text-replacements';
-import { applyProfileReplacements } from '@shared/profile-replacements';
 
 const execFileAsync = promisify(execFile);
 
@@ -16,13 +15,12 @@ const execFileAsync = promisify(execFile);
 export class Typer {
   constructor(private readonly getSettings: () => Settings) {}
 
-  async type(text: string, profile: ConnectionProfile): Promise<void> {
+  async type(text: string): Promise<void> {
     if (!text) return;
     const { typingMode, copyToClipboard, textReplacementSets } = this.getSettings();
     for (const set of textReplacementSets) {
       if (set.enabled) text = applyTextReplacements(text, set.replacements);
     }
-    text = applyProfileReplacements(text, profile.regexReplacements);
     if (!text) return;
 
     if (typingMode === 'paste') {
