@@ -46,10 +46,17 @@ src/shared/
 
 
 
-## Connection types
+## Modes, Models & Providers
 
-A profile's `type` decides how the audio is sent; the base URL chooses the provider.
-All types use the same connection fields (base URL, API key, model, language, prompt).
+Dictation uses a three-level structure persisted in `data/modes.json`, `data/models.json`, and `data/providers.json` (Migration 006 splits legacy `profiles.json` into `models.json` + `modes.json`, and Migration 007 extracts `(baseURL, apiKey)` pairs into `providers.json` with `providerId` references):
+
+- **Providers** (`providers.json`) store reusable `baseURL` + `apiKey` credentials shared across models (edited in the separate **Providers** island on the right side of the Models tab).
+- **Models** (`models.json`) are stored in two top-level arrays:
+  - **`transcriptionModels`** — references a `providerId` and sends audio to an endpoint (`openai-transcribe`, `openai-chat`, `vercel-transcribe`, or `vercel-chat`) with Model ID, optional language, prompt, and ordered regex replacements.
+  - **`cleanupModels`** — references a `providerId` and sends the transcribed text to a chat endpoint (`openai-chat` or `vercel-chat`) with Model ID, optional reasoning effort (`none`, `minimal`, `low`, `medium`, `high`, `xhigh`, or omitted when default), prompt (defaults to `"Clean up the text and remove hesitations. Output the result in <t>...</t>."`), and ordered regex replacements (pre-populated with `^[\s\S]*?<t>` → `""` and `</t>[\s\S]*$` → `""`).
+- **Modes** (`modes.json`) pair a required **Transcription model** with an optional **AI text cleanup model**, and determine what active dictation and Playground run.
+
+Each model's `type` decides how the request is sent; the base URL chooses the provider.
 
 | Type | Endpoint | Request | Notes |
 | --- | --- | --- | --- |
@@ -81,12 +88,7 @@ produce the transcript now has to arrive in the human turn. See `transcriptionPr
 `chatExecutionMessage()` in `transcriber.ts`. The field is hidden for the transcription type,
 which have no chat turn to put it in.
 
-Chat models tend to frame their answer ("Sure, here's the transcript:", a code fence), so the
-built-in prompt asks for the transcript between two `<|t|>` tags and `extractTranscript()` in
-`transcriber.ts` keeps only what's between them. A reply without both tags (a custom prompt, or
-a model that ignored them) is used whole, so nothing breaks without them. It sits inside
-`chatText()`, so the dictation path and the Playground both show the parsed transcript — the
-Playground's Raw JSON still shows the untouched reply.
+Chat models tend to frame their answer ("Sure, here's the transcript:", a code fence), so both the built-in chat transcription prompt and the built-in text cleanup prompt ask for the output inside `<t>...</t>` tags, and the model's regex replacements (`^[\s\S]*?<t>` → `""` and `</t>[\s\S]*$` → `""`) unwrap the result right after each model responds — before passing text from transcription to cleanup, and before app-wide text replacements in `Typer`. Both dictation and Playground see the post-regex output, while Playground's Raw JSON still shows the untouched reply (and both `{ transcription, cleanup }` payloads when cleanup is enabled).
 
 The Prompt field carries a copy button on its label row (`copyPrompt` in `profiles.ts`),
 which copies `effectivePrompt()` — the typed text, or the built-in prompt a chat profile

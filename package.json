@@ -11,7 +11,7 @@
     "build:fn-hook": "node scripts/build-fn-hook.mjs",
     "start": "electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
-    "test": "node --test scripts/typing-mode.test.mjs && npm run test:native",
+    "test": "node --test scripts/typing-mode.test.mjs scripts/modes-and-cleanup.test.mjs && npm run test:native",
     "test:native": "node scripts/test-native-typer.mjs",
     "pack:mac": "npm run build && electron-builder --mac --dir",
     "pack:win": "npm run build && electron-builder --win --dir",

@@ -88,11 +88,11 @@ function fixture(platform, patch = {}, { failInput = false, staleClipboard = fal
       }
     }
   });
-  const { defaultSettingsFor, DEFAULT_PROFILE } = load('src/shared/types.ts');
+  const { defaultSettingsFor } = load('src/shared/types.ts');
   const settings = { ...defaultSettingsFor(platform), ...patch };
   const { Typer } = load('src/main/services/typer.ts');
   return {
-    typer: new Typer(() => settings), settings, profile: DEFAULT_PROFILE,
+    typer: new Typer(() => settings), settings,
     events, clipboardText: () => clipboardText
   };
 }
@@ -102,7 +102,7 @@ for (const platform of ['darwin', 'win32']) {
     const f = fixture(platform);
     assert.equal(f.settings.typingMode, 'typing');
     assert.equal(f.settings.copyToClipboard, false);
-    await f.typer.type('Hello 你好 👋', f.profile);
+    await f.typer.type('Hello 你好 👋');
     assert.deepEqual(f.events.map(({ kind, text }) => ({ kind, text })), [
       { kind: 'typing', text: 'Hello 你好 👋' }
     ]);
@@ -111,7 +111,7 @@ for (const platform of ['darwin', 'win32']) {
 
   test(`${platform}: optional copy follows direct typing`, async () => {
     const f = fixture(platform, { copyToClipboard: true });
-    await f.typer.type('Hello', f.profile);
+    await f.typer.type('Hello');
     assert.deepEqual(f.events.map(({ kind }) => kind), ['typing', 'copy']);
     assert.equal(f.clipboardText(), 'Hello');
   });
@@ -119,7 +119,7 @@ for (const platform of ['darwin', 'win32']) {
   for (const copyToClipboard of [false, true]) {
     test(`${platform}: clipboard paste with copying ${copyToClipboard ? 'on' : 'off'}`, async () => {
       const f = fixture(platform, { typingMode: 'paste', copyToClipboard });
-      await f.typer.type('你好 👋', f.profile);
+      await f.typer.type('你好 👋');
       assert.deepEqual(f.events.map(({ kind }) => kind), copyToClipboard
         ? ['copy', 'paste', 'copy'] : ['copy', 'paste']);
       assert.ok(f.events.every(({ text }) => text === '你好 👋'));
@@ -136,7 +136,7 @@ for (const platform of ['darwin', 'win32']) {
   for (const typingMode of ['typing', 'paste']) {
     test(`${platform}: failed ${typingMode} does not perform the optional copy`, async () => {
       const f = fixture(platform, { typingMode, copyToClipboard: true }, { failInput: true });
-      await assert.rejects(f.typer.type('Hello', f.profile));
+      await assert.rejects(f.typer.type('Hello'));
       assert.deepEqual(f.events.map(({ kind }) => kind), typingMode === 'paste' ? ['copy'] : []);
     });
   }
@@ -145,7 +145,7 @@ for (const platform of ['darwin', 'win32']) {
 test('Linux retains clipboard paste for either mode and copies afterwards', async () => {
   for (const typingMode of ['typing', 'paste']) {
     const f = fixture('linux', { typingMode, copyToClipboard: true });
-    await f.typer.type('Hello', f.profile);
+    await f.typer.type('Hello');
     assert.deepEqual(f.events.map(({ kind }) => kind), ['copy', 'paste', 'copy']);
     assert.equal(f.events[1].command, 'xdotool');
     assert.deepEqual(f.events[1].args, ['key', '--clearmodifiers', 'ctrl+v']);
@@ -161,34 +161,35 @@ test('both modes enter and copy the same final replacement output', async () => 
         { enabled: true, replacements: [{ original: 'hello', replacement: 'greetings' }] }
       ]
     });
-    await f.typer.type('hello', {
-      ...f.profile, regexReplacements: [{ pattern: '^greetings$', replacement: '你好 👋' }]
-    });
-    assert.ok(f.events.every(({ text }) => text === '你好 👋'));
-    assert.equal(f.clipboardText(), '你好 👋');
+    await f.typer.type('hello');
+    assert.ok(f.events.every(({ text }) => text === 'greetings'));
+    assert.equal(f.clipboardText(), 'greetings');
   }
 });
 
 test('empty input and text removed by replacements never enter or copy', async () => {
   for (const typingMode of ['typing', 'paste']) {
-    const f = fixture('darwin', { typingMode, copyToClipboard: true });
-    await f.typer.type('', f.profile);
-    await f.typer.type('remove', {
-      ...f.profile, regexReplacements: [{ pattern: '^remove$', replacement: '' }]
+    const f = fixture('darwin', {
+      typingMode, copyToClipboard: true,
+      textReplacementSets: [
+        { enabled: true, replacements: [{ original: '^remove$', replacement: '', isRegex: true }] }
+      ]
     });
+    await f.typer.type('');
+    await f.typer.type('remove');
     assert.deepEqual(f.events, []);
   }
 });
 
 test('a failed clipboard write never pastes stale contents', async () => {
   const f = fixture('darwin', { typingMode: 'paste', copyToClipboard: true }, { staleClipboard: true });
-  await assert.rejects(f.typer.type('Hello', f.profile), /Clipboard did not update/);
+  await assert.rejects(f.typer.type('Hello'), /Clipboard did not update/);
   assert.deepEqual(f.events.map(({ kind }) => kind), ['copy']);
 });
 
 test('macOS reports failed paste event creation and skips the optional copy', async () => {
   const f = fixture('darwin', { typingMode: 'paste', copyToClipboard: true }, { failMacPasteEvents: true });
-  await assert.rejects(f.typer.type('Hello', f.profile), /macOS could not create the paste input events/);
+  await assert.rejects(f.typer.type('Hello'), /macOS could not create the paste input events/);
   assert.deepEqual(f.events.map(({ kind }) => kind), ['copy']);
 });
 
