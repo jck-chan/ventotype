@@ -1,6 +1,9 @@
 import { join } from 'node:path';
 import {
+  MODES_FILE,
+  MODELS_FILE,
   PROFILES_FILE,
+  PROVIDERS_FILE,
   SETTINGS_FILE,
   TEXT_REPLACEMENTS_DIR,
   TEXT_REPLACEMENTS_METADATA_FILE,
@@ -20,6 +23,9 @@ export function userDataPaths(electronUserDataDir: string) {
     manifest: join(storeDir, USER_DATA_MANIFEST_FILE),
     settings: join(storeDir, SETTINGS_FILE),
     profiles: join(storeDir, PROFILES_FILE),
+    providers: join(storeDir, PROVIDERS_FILE),
+    models: join(storeDir, MODELS_FILE),
+    modes: join(storeDir, MODES_FILE),
     textReplacementsDir: join(storeDir, TEXT_REPLACEMENTS_DIR),
     textReplacementsMetadata: join(storeDir, TEXT_REPLACEMENTS_METADATA_FILE)
   };

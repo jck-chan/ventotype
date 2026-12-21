@@ -2,10 +2,13 @@ export const IPC = {
   Settings: {
     Get: 'settings:get',
     Set: 'settings:set',
-    SaveActiveProfile: 'settings:save-active-profile',
-    SaveProfileStructure: 'settings:save-profile-structure',
-    SetActiveProfile: 'settings:set-active-profile',
-    ConfirmDiscardProfile: 'settings:confirm-discard-profile',
+    SaveActiveProvider: 'settings:save-active-provider',
+    SaveProviderStructure: 'settings:save-provider-structure',
+    SaveActiveModel: 'settings:save-active-model',
+    SaveModelStructure: 'settings:save-model-structure',
+    SaveModes: 'settings:save-modes',
+    SetActiveMode: 'settings:set-active-mode',
+    ConfirmDiscardModel: 'settings:confirm-discard-model',
     SetDirty: 'settings:set-dirty'
   },
   TextReplacements: {

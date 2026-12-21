@@ -1,37 +1,64 @@
-/** How the transcription request is encoded for a given provider. */
-export type EndpointType = 'openai-transcribe' | 'openai-chat' | 'vercel-transcribe' | 'vercel-chat';
+/** How a transcription or text-cleanup request is encoded for a given provider. */
+export type TranscribeEndpointType = 'openai-transcribe' | 'openai-chat' | 'vercel-transcribe' | 'vercel-chat';
+export type TextEndpointType = 'openai-chat' | 'vercel-chat';
+export type EndpointType = TranscribeEndpointType;
 
-/** A saved connection to a Whisper-compatible endpoint. */
-export interface ConnectionProfile {
+export type ModelKind = 'transcribe' | 'text';
+
+/** Optional reasoning effort level for AI text cleanup models (`''` omits the parameter). */
+export type ReasoningEffort = '' | 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh';
+
+export interface ModelRegexReplacement {
+  pattern: string;
+  replacement: string;
+}
+
+/** A reusable API connection (base URL + API key) shared across models. */
+export interface ProviderConfig {
   id: string;
   name: string;
-  type: EndpointType;
   baseURL: string;
   apiKey: string;
+}
+
+/** A saved audio transcription model configuration. */
+export interface TranscriptionModel {
+  id: string;
+  name: string;
+  type: TranscribeEndpointType;
+  providerId: string;
   model: string;
   language: string;
   /**
-   * Sent alongside the audio on every request, but means something different per
-   * type: on `openai-chat` it's the system message carrying the transcription
-   * rules (empty/absent falls back to `DEFAULT_TRANSCRIPTION_PROMPT`); on the
-   * `openai-transcribe` it's Whisper's own `prompt` param — vocabulary/style
-   * bias, not an instruction — so empty there just means "send nothing."
+   * - Chat types: instruction sent with the audio in the user message (empty falls back to `DEFAULT_TRANSCRIPTION_PROMPT`)
+   * - Transcribe types: Whisper vocabulary/style hint (empty sends nothing)
    */
   prompt?: string;
-  /**
-   * `openai-chat` only: the user turn that rides along with the audio. A system
-   * message is read as background rules and plenty of models won't act on a task
-   * stated only there, so the actual "do it now" cue belongs in a human message.
-   * Empty/absent falls back to `DEFAULT_CHAT_EXECUTION_MESSAGE`.
-   */
-  executionMessage?: string;
-  /** Applied in order to the final transcript before typing or copying. */
-  regexReplacements?: ProfileRegexReplacement[];
+  /** Applied in order to this model's output right after it returns. */
+  regexReplacements?: ModelRegexReplacement[];
 }
 
-export interface ProfileRegexReplacement {
-  pattern: string;
-  replacement: string;
+/** A saved AI text cleanup model configuration. */
+export interface CleanupModel {
+  id: string;
+  name: string;
+  type: TextEndpointType;
+  providerId: string;
+  model: string;
+  /** Optional reasoning effort sent to the model; empty omits the parameter. */
+  reasoningEffort?: ReasoningEffort;
+  /** Instruction sent with the transcribed text in the user message (empty falls back to `DEFAULT_CLEANUP_PROMPT`). */
+  prompt?: string;
+  /** Applied in order to this model's output right after it returns. */
+  regexReplacements?: ModelRegexReplacement[];
+}
+
+/** A selectable dictation mode pairing a transcription model with an optional AI text cleanup model. */
+export interface ModeConfig {
+  id: string;
+  name: string;
+  transcriptionModelId: string;
+  cleanupModelId?: string | null;
 }
 
 export interface AppSettings {
@@ -64,33 +91,75 @@ export interface TextReplacementSetError {
   message: string;
 }
 
-export interface ProfilesData {
-  profiles: ConnectionProfile[];
-  activeProfileId: string;
+export interface ProvidersData {
+  providers: ProviderConfig[];
 }
 
-/** In-memory / IPC view combining app settings and connection profiles. */
-export interface Settings extends AppSettings, ProfilesData {
+export interface ModelsData {
+  transcriptionModels: TranscriptionModel[];
+  cleanupModels: CleanupModel[];
+}
+
+export interface ModesData {
+  modes: ModeConfig[];
+  activeModeId: string;
+}
+
+/** In-memory / IPC view combining app settings, providers, models, and modes. */
+export interface Settings extends AppSettings, ProvidersData, ModelsData, ModesData {
   textReplacementSets: TextReplacementSet[];
   textReplacementSetErrors: TextReplacementSetError[];
   /** Guards Settings saves against overwriting rule files edited outside the app. */
   textReplacementSetsRevision: string;
 }
 
-export const DEFAULT_PROFILE: ConnectionProfile = {
+/** Default regex replacements that strip everything before `<t>` and from `</t>` onward. */
+export const DEFAULT_TAG_REGEX_REPLACEMENTS: ModelRegexReplacement[] = [
+  { pattern: '^[\\s\\S]*?<t>', replacement: '' },
+  { pattern: '</t>[\\s\\S]*$', replacement: '' }
+];
+
+export const DEFAULT_PROVIDER: ProviderConfig = {
   id: globalThis.crypto.randomUUID(),
-  name: 'main',
-  type: 'openai-transcribe',
+  name: 'Default provider',
   baseURL: '',
-  apiKey: '',
+  apiKey: ''
+};
+
+export const DEFAULT_TRANSCRIBE_MODEL: TranscriptionModel = {
+  id: globalThis.crypto.randomUUID(),
+  name: 'Whisper',
+  type: 'openai-transcribe',
+  providerId: DEFAULT_PROVIDER.id,
   model: 'whisper-1',
   language: '',
   regexReplacements: []
 };
 
+export const DEFAULT_CLEANUP_MODEL: CleanupModel = {
+  id: globalThis.crypto.randomUUID(),
+  name: 'Text cleanup',
+  type: 'openai-chat',
+  providerId: DEFAULT_PROVIDER.id,
+  model: '',
+  reasoningEffort: '',
+  prompt: '',
+  regexReplacements: DEFAULT_TAG_REGEX_REPLACEMENTS.map((rule) => ({ ...rule }))
+};
+
+export const DEFAULT_MODE: ModeConfig = {
+  id: globalThis.crypto.randomUUID(),
+  name: 'main',
+  transcriptionModelId: DEFAULT_TRANSCRIBE_MODEL.id,
+  cleanupModelId: null
+};
+
 const BASE_SETTINGS: Settings = {
-  profiles: [{ ...DEFAULT_PROFILE }],
-  activeProfileId: DEFAULT_PROFILE.id,
+  providers: [{ ...DEFAULT_PROVIDER }],
+  transcriptionModels: [{ ...DEFAULT_TRANSCRIBE_MODEL, regexReplacements: [] }],
+  cleanupModels: [],
+  modes: [{ ...DEFAULT_MODE }],
+  activeModeId: DEFAULT_MODE.id,
   toggleShortcut: 'Control+H',
   cancelShortcut: 'Control+Shift+H',
   audioFormat: 'mp3',
@@ -121,19 +190,19 @@ export function defaultSettingsFor(platform: string): Settings {
 /** Platform-agnostic defaults — safe to import in the renderer. */
 export const DEFAULT_SETTINGS: Settings = { ...BASE_SETTINGS };
 
-/** Model fallbacks for profiles that leave the model field empty. */
+/** Model ID fallbacks for models that leave the Model ID field empty. */
 export const DEFAULT_MODELS: Record<EndpointType, string> = {
   'openai-transcribe':     'whisper-1',
-  // No default model — any multimodal chat model will do, so leave the pick to the user.
+  // No default model — any multimodal / chat model will do, so leave the pick to the user.
   'openai-chat':           '',
   'vercel-transcribe':     'openai/whisper-1',
   'vercel-chat':           ''
 };
 
-/** Used by `openai-chat` profiles that leave the prompt field empty. */
+/** Used by chat-based transcription models that leave the prompt field empty. */
 export const DEFAULT_TRANSCRIPTION_PROMPT =
 `## Task
-Please accurately transcribe the audio and output the transcript wrapped by two <|t|> tags (can be empty).
+Please accurately transcribe the audio and output the transcript wrapped in <t>...</t> tags (can be empty).
 For unsure part(s), wrap them with < and > tag.
 Please perform the task according to the following settings.
 
@@ -145,25 +214,39 @@ correct-grammar: true
 user context: Hong Kong, CS, PolyU, Diving, Piano
 user dictionary: `;
 
-/**
- * Used by `openai-chat` profiles that leave the execution message empty. Deliberately
- * bare — the rules live in the system prompt, so this only has to tell the model
- * the turn is its cue to produce the result.
- */
-export const DEFAULT_CHAT_EXECUTION_MESSAGE = 'Please output the result.';
+/** Used by text cleanup models that leave the prompt field empty. */
+export const DEFAULT_CLEANUP_PROMPT =
+  'Clean up the text and remove hesitations. Output the result in <t>...</t>.';
 
 export interface RecordOptions {
   audioFormat: AppSettings['audioFormat'];
   useBuiltInMicOnly: boolean;
 }
 
-/** Returns the active profile, falling back to the first profile or the built-in default. */
-export function activeProfile(s: Settings): ConnectionProfile {
-  return (
-    s.profiles.find((p) => p.id === s.activeProfileId) ??
-    s.profiles[0] ??
-    { ...DEFAULT_PROFILE }
-  );
+/** Returns the active mode, or null if no active mode exists. */
+export function activeMode(s: Settings): ModeConfig | null {
+  return s.modes.find((m) => m.id === s.activeModeId) ?? null;
+}
+
+/** Resolves a mode's transcription model, or null if unassigned/deleted. */
+export function resolveTranscriptionModel(s: Settings, mode: ModeConfig | null): TranscriptionModel | null {
+  if (!mode?.transcriptionModelId) return null;
+  return s.transcriptionModels.find((m) => m.id === mode.transcriptionModelId) ?? null;
+}
+
+/** Resolves a mode's optional AI text cleanup model, or null if none is configured. */
+export function resolveCleanupModel(s: Settings, mode: ModeConfig | null): CleanupModel | null {
+  if (!mode?.cleanupModelId) return null;
+  return s.cleanupModels.find((m) => m.id === mode.cleanupModelId) ?? null;
+}
+
+/** Resolves a model's provider, or null if unassigned/deleted. */
+export function resolveProvider(
+  s: Settings,
+  model: { providerId: string } | null
+): ProviderConfig | null {
+  if (!model?.providerId) return null;
+  return s.providers.find((p) => p.id === model.providerId) ?? null;
 }
 
 export type DictationState = 'idle' | 'recording' | 'transcribing' | 'typing' | 'error';
@@ -185,8 +268,8 @@ export interface DictationError {
 }
 
 /**
- * Full transcription result shared by dictation and Playground. Playground
- * keeps non-2xx responses for inspection; dictation requests strict errors.
+ * Full transcription or cleanup result shared by dictation and Playground.
+ * Playground keeps non-2xx responses for inspection; dictation requests strict errors.
  */
 export interface TranscribeResult {
   text: string;
@@ -196,4 +279,9 @@ export interface TranscribeResult {
   statusText: string;
   endpoint: string;
   elapsedMs: number;
+}
+
+/** Playground response when running a Mode (transcription + optional AI text cleanup). */
+export interface PlaygroundRunResult extends TranscribeResult {
+  cleanup?: TranscribeResult;
 }

@@ -18,13 +18,18 @@ export function readManifest(electronUserDataDir: string): UserDataManifest | nu
 }
 
 /**
- * No manifest but settings/profiles already exist on disk: this install
+ * No manifest but settings/profiles/models/modes already exist on disk: this install
  * predates the manifest system, so treat it as version 0 and run every
- * migration. No settings/profiles either means a genuine fresh install —
+ * migration. No data files either means a genuine fresh install —
  * there's nothing on disk yet to migrate from.
  */
 export function inferUserDataVersion(electronUserDataDir: string): number {
   const paths = userDataPaths(electronUserDataDir);
-  const hasExistingData = existsSync(paths.settings) || existsSync(paths.profiles);
+  const hasExistingData =
+    existsSync(paths.settings) ||
+    existsSync(paths.profiles) ||
+    existsSync(paths.providers) ||
+    existsSync(paths.models) ||
+    existsSync(paths.modes);
   return hasExistingData ? 0 : USER_DATA_VERSION;
 }
