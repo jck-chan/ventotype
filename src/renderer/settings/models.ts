@@ -345,7 +345,7 @@ function checkCustomArgRow(
     message = 'Enter a key.';
   } else if (!raw) {
     valInvalid = true;
-    message = 'Enter a JSON value (e.g. "text", 0, true, or ["a", "b"]).';
+    message = 'Enter a JSON value (e.g. "hello", 0, true, or ["a", "b"]).';
   } else {
     try {
       JSON.parse(raw);
@@ -377,7 +377,7 @@ function addCustomArgRow(arg?: TranscribeCustomArg): void {
   const valInput = document.createElement('input');
   valInput.type = 'text';
   valInput.className = 'custom-arg-value';
-  valInput.placeholder = 'JSON value (e.g. ["a", "b"] or "text")';
+  valInput.placeholder = 'JSON value (e.g. ["a", "b"] or "hello")';
   valInput.setAttribute('aria-label', 'Argument JSON value');
   valInput.spellcheck = false;
   valInput.maxLength = 10_000;
