@@ -684,6 +684,18 @@ select.select option { background: var(--bg); color: var(--text); }
 
 .profile-modified { color: var(--text-muted); }
 
+.mode-using-badge {
+  flex: none;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid rgba(124,58,237,0.35);
+  background: var(--accent-dim);
+  color: var(--text);
+}
+
 /* ── Models sub-tabs ─────────────────────────────────────────────────────── */
 .subtab-row {
   display: flex;
@@ -778,7 +790,7 @@ select.select option { background: var(--bg); color: var(--text); }
 
 .profile-grip:active { cursor: grabbing; }
 
-/* Keep profile actions visible so their availability is clear without hovering. */
+/* Reveal row actions only when hovering or focusing that row. */
 .profile-action {
   flex: none;
   display: flex;
@@ -792,14 +804,22 @@ select.select option { background: var(--bg); color: var(--text); }
   border-radius: 3px;
   color: var(--text-muted);
   cursor: pointer;
-  transition: color 80ms, background 80ms;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 100ms, color 80ms, background 80ms;
+}
+
+.profile-option:hover .profile-action,
+.profile-option:focus-within .profile-action {
+  opacity: 1;
+  pointer-events: auto;
 }
 
 .profile-action:hover { color: var(--text); background: rgba(255,255,255,0.07); }
 .profile-action.danger:hover { color: var(--red); }
 
-/* The last profile can't be deleted — the button stays put, dimmed. */
-.profile-action:disabled { cursor: default; opacity: 0.4; }
+.profile-option:hover .profile-action:disabled,
+.profile-option:focus-within .profile-action:disabled { cursor: default; opacity: 0.4; }
 .profile-action:disabled:hover { background: none; color: var(--text-muted); }
 
 /* The row being dragged: dimmed in place so the gap reads as its landing slot. */

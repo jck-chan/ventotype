@@ -72,7 +72,14 @@ function renderModeList(): void {
     name.className = 'profile-option-name';
     name.textContent = m.name;
 
-    li.append(grip, name, rowAction(m, 'duplicate'), rowAction(m, 'rename'), rowAction(m, 'delete'));
+    li.append(grip, name);
+    if (m.id === activeModeId) {
+      const badge = document.createElement('span');
+      badge.className = 'mode-using-badge';
+      badge.textContent = 'Using';
+      li.append(badge);
+    }
+    li.append(rowAction(m, 'duplicate'), rowAction(m, 'rename'), rowAction(m, 'delete'));
     modeDropdown.appendChild(li);
   }
 
