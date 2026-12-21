@@ -37,9 +37,9 @@ function loadTrayIcon(): Electron.NativeImage {
     let img = nativeImage.createFromPath(p);
     if (img.isEmpty()) continue;
     img = normalizeTrayIcon(img);
-    // Do not call setTemplateImage: that mode is for monochrome “template” PNGs (black on
-    // transparent). Full-color artwork (e.g. white + teal) would collapse to a single mask
-    // and colors like the “V” would not appear.
+    // On macOS, template mode uses the alpha channel so the menu bar icon adapts
+    // automatically to light and dark menu bars. On Windows/Linux, full-color RGB is used.
+    if (process.platform === 'darwin') img.setTemplateImage(true);
     return img;
   }
   throw new Error(
