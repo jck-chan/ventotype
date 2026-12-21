@@ -709,6 +709,18 @@ select.select option { background: var(--bg); color: var(--text); }
 
 .profile-modified { color: var(--text-muted); }
 
+.mode-option-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.mode-option-main .profile-option-name {
+  flex: 0 1 auto;
+}
+
 .mode-using-badge {
   flex: none;
   font-size: 10.5px;

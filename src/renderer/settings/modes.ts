@@ -68,18 +68,22 @@ function renderModeList(): void {
     grip.title = 'Drag to reorder';
     grip.innerHTML = GRIP_SVG;
 
+    const main = document.createElement('span');
+    main.className = 'mode-option-main';
+
     const name = document.createElement('span');
     name.className = 'profile-option-name';
     name.textContent = m.name;
+    main.append(name);
 
-    li.append(grip, name);
     if (m.id === activeModeId) {
       const badge = document.createElement('span');
       badge.className = 'mode-using-badge';
       badge.textContent = 'Using';
-      li.append(badge);
+      main.append(badge);
     }
-    li.append(rowAction(m, 'duplicate'), rowAction(m, 'rename'), rowAction(m, 'delete'));
+
+    li.append(grip, main, rowAction(m, 'duplicate'), rowAction(m, 'rename'), rowAction(m, 'delete'));
     modeDropdown.appendChild(li);
   }
 
