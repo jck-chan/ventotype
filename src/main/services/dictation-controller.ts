@@ -6,11 +6,22 @@ import {
   RecordOptions,
   resolveCleanupModel,
   resolveTranscriptionModel,
-  Settings
+  Settings,
+  TextReplacementSet
 } from '@shared/types';
+import { applyTextReplacements } from '@shared/text-replacements';
 import { Transcriber } from './transcriber';
 import { Typer } from './typer';
 import { log } from './logger';
+
+function runReplacementPhase(text: string, sets: TextReplacementSet[], afterCleanup: boolean): string {
+  for (const set of sets) {
+    if (set.enabled && Boolean(set.afterCleanup) === afterCleanup) {
+      text = applyTextReplacements(text, set.replacements);
+    }
+  }
+  return text;
+}
 
 type ControllerEvents = {
   stateChanged: (state: DictationState, message?: string) => void;
@@ -113,6 +124,9 @@ export class DictationController extends EventEmitter {
       let text = transcribed.text;
       if (!text) { this.setState('idle'); return; }
 
+      text = runReplacementPhase(text, settings.textReplacementSets, false);
+      if (!text) { this.setState('idle'); return; }
+
       if (cleanupModel) {
         const cleaned = await this.transcriber.cleanText(
           text,
@@ -124,8 +138,11 @@ export class DictationController extends EventEmitter {
         if (!text) { this.setState('idle'); return; }
       }
 
+      text = runReplacementPhase(text, settings.textReplacementSets, true);
+      if (!text) { this.setState('idle'); return; }
+
       this.setState('typing');
-      await this.typer.type(text);
+      await this.typer.type(text, { applyReplacements: false });
       this.setState('idle');
     } catch (err) {
       if (abort.signal.aborted) return; // cancelled on purpose — not a failure to report

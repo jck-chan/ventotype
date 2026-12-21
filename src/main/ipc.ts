@@ -10,8 +10,10 @@ import {
   resolveCleanupModel,
   resolveTranscriptionModel,
   Settings,
+  TextReplacementSet,
   TranscriptionModel
 } from '@shared/types';
+import { applyTextReplacements } from '@shared/text-replacements';
 import { PermissionId } from '@shared/permissions';
 import { SettingsStore } from './services/settings-store';
 import { DictationController } from './services/dictation-controller';
@@ -212,13 +214,26 @@ export function registerIpcHandlers(
       const result = await transcriber.transcribe({ audio, mimeType }, transcriptionModel);
       if (!result.ok || !result.text) return result;
 
-      const cleanupModel = resolveCleanupModel(settings, mode);
-      if (!cleanupModel) return result;
+      const applyPhase = (value: string, afterCleanup: boolean): string => {
+        for (const set of settings.textReplacementSets as TextReplacementSet[]) {
+          if (set.enabled && Boolean(set.afterCleanup) === afterCleanup) {
+            value = applyTextReplacements(value, set.replacements);
+          }
+        }
+        return value;
+      };
 
-      const cleanup = await transcriber.cleanText(result.text, cleanupModel);
+      let text = applyPhase(result.text, false);
+      const cleanupModel = resolveCleanupModel(settings, mode);
+      if (!cleanupModel || !text) {
+        return { ...result, text: text ? applyPhase(text, true) : text };
+      }
+
+      const cleanup = await transcriber.cleanText(text, cleanupModel);
+      const finalText = cleanup.ok ? applyPhase(cleanup.text, true) : text;
       return {
         ...result,
-        text: cleanup.ok ? cleanup.text : result.text,
+        text: finalText,
         ok: cleanup.ok,
         status: cleanup.status,
         statusText: cleanup.statusText,

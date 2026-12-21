@@ -83,6 +83,8 @@ export interface TextReplacementSet {
   id: string;
   filename: string;
   enabled: boolean;
+  /** When true, runs after AI text cleanup; when false/omitted, runs after transcription (before cleanup). */
+  afterCleanup?: boolean;
   replacements: TextReplacement[];
 }
 

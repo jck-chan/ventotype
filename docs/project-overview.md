@@ -140,9 +140,9 @@ when discovered. The tab shows filenames, supports creating sets,
 dragging them into order, and toggling each set. The folder button opens the
 files for direct JSON editing. Import and export dialogs are no longer used.
 
-`data/text-replacements-metadata.json` stores the UUID order and each set's
-enabled state. Newly discovered files go at the end and are enabled by default.
-Every enabled set runs in order after transcription; the output of one set is
+`data/text-replacements-metadata.json` stores the UUID order, each set's
+enabled state, and optional `afterCleanup` boolean (default `false`). Newly discovered files go at the end, enabled, with `afterCleanup: false`.
+Enabled sets with `afterCleanup: false` run in order right after transcription (before AI text cleanup); enabled sets with `afterCleanup: true` run in order after AI text cleanup (before typing/copying). The output of one set is
 input to the next. The app loads rule sets at startup, then rescans only when
 the Text replacements tab opens and every 1.5 seconds while it stays open.
 Newly loaded changes show a brief toast. Dictation and Playground use the

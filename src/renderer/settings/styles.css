@@ -1244,6 +1244,30 @@ dialog.json-dialog::backdrop { background: rgba(0,0,0,0.5); }
 .replacement-set-row.dragging { opacity: 0.45; }
 .replacement-set-grip { cursor: grab; user-select: none; color: var(--text-muted); padding: 3px; }
 .replacement-set-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text); }
+.replacement-set-stage {
+  flex: none;
+  font-size: 11px;
+  font-weight: 500;
+  font-family: inherit;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg-input);
+  color: var(--text-muted);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 120ms, border-color 120ms, color 120ms;
+  -webkit-app-region: no-drag;
+}
+.replacement-set-stage:hover {
+  border-color: rgba(255,255,255,0.14);
+  color: var(--text);
+}
+.replacement-set-stage.after {
+  border-color: rgba(124,58,237,0.35);
+  background: var(--accent-dim);
+  color: var(--text);
+}
 .replacement-set-errors { color: var(--red); white-space: pre-line; font-size: 12px; margin-top: 10px; }
 
 .replacement-reload-toast {

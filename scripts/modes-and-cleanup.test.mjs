@@ -185,7 +185,23 @@ test('Transcriber.transcribe and cleanText resolve providers, apply <t>...</t> r
     transcriptionModels: [transcribeModel],
     cleanupModels: [cleanupModel],
     modes: [{ id: 'mode-1', name: 'Clean', transcriptionModelId: 'm-stt', cleanupModelId: 'm-clean' }],
-    activeModeId: 'mode-1'
+    activeModeId: 'mode-1',
+    textReplacementSets: [
+      {
+        id: '00000000-0000-4000-8000-000000000001',
+        filename: 'pre.json',
+        enabled: true,
+        afterCleanup: false,
+        replacements: [{ original: 'world', replacement: 'VentoType' }]
+      },
+      {
+        id: '00000000-0000-4000-8000-000000000002',
+        filename: 'post.json',
+        enabled: true,
+        afterCleanup: true,
+        replacements: [{ original: 'Hello world.', replacement: 'Hello VentoType!' }]
+      }
+    ]
   };
 
   const typed = [];
@@ -196,7 +212,7 @@ test('Transcriber.transcribe and cleanText resolve providers, apply <t>...</t> r
   controller.toggle(); // idle -> recording
   await controller.handleAudio(new Uint8Array([1, 2, 3]).buffer, 'audio/mp3');
 
-  assert.deepEqual(typed, ['Hello world.']);
+  assert.deepEqual(typed, ['Hello VentoType!']);
   assert.equal(requests.length, 2);
   assert.equal(requests[0].headers.Authorization, 'Bearer secret-key');
   assert.equal(requests[1].headers.Authorization, 'Bearer secret-key');
@@ -205,7 +221,7 @@ test('Transcriber.transcribe and cleanText resolve providers, apply <t>...</t> r
   assert.equal(cleanupBody.messages[0].content, 'Do the following task.');
   assert.equal(
     cleanupBody.messages[1].content,
-    `${DEFAULT_CLEANUP_PROMPT}\n\n<text>\num hello uh world\n</text>`
+    `${DEFAULT_CLEANUP_PROMPT}\n\n<text>\num hello uh VentoType\n</text>`
   );
 
   // Empty reasoningEffort omits `reasoning_effort` from the payload.

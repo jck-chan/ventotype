@@ -15,11 +15,17 @@ const execFileAsync = promisify(execFile);
 export class Typer {
   constructor(private readonly getSettings: () => Settings) {}
 
-  async type(text: string): Promise<void> {
+  async type(text: string, options: { applyReplacements?: boolean } = {}): Promise<void> {
     if (!text) return;
     const { typingMode, copyToClipboard, textReplacementSets } = this.getSettings();
-    for (const set of textReplacementSets) {
-      if (set.enabled) text = applyTextReplacements(text, set.replacements);
+    if (options.applyReplacements !== false) {
+      for (const afterCleanup of [false, true]) {
+        for (const set of textReplacementSets) {
+          if (set.enabled && Boolean(set.afterCleanup) === afterCleanup) {
+            text = applyTextReplacements(text, set.replacements);
+          }
+        }
+      }
     }
     if (!text) return;
 
