@@ -159,12 +159,28 @@ html, body {
 /* The Settings tab groups related controls without adding helper copy to every row. */
 #general-panel { gap: 12px; }
 
-:is(#general-panel, #replacements-panel) > .section {
+:is(#general-panel, #replacements-panel) .section {
   gap: 0;
   padding: 10px 14px;
   background: var(--bg-card);
   border: 1px solid var(--border);
   border-radius: var(--radius);
+}
+
+.general-top-row {
+  display: flex;
+  gap: 12px;
+  align-items: stretch;
+}
+
+.general-top-row > .section {
+  flex: 1;
+  min-width: 0;
+}
+
+.general-top-row .field-row {
+  flex-direction: column;
+  gap: 10px;
 }
 
 :is(#general-panel, #replacements-panel) .section-title {
@@ -385,7 +401,14 @@ textarea:focus {
 /* ── Permissions ─────────────────────────────────────────────────────────── */
 .permission-list { display: flex; flex-direction: column; }
 
-.permission-actions { display: flex; align-items: center; gap: 8px; flex: none; }
+.permission-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex: none;
+}
 
 .permission-status { font-size: 11.5px; white-space: nowrap; }
 .permission-status.ok   { color: var(--green); }

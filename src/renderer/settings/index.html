@@ -424,45 +424,47 @@
           aria-labelledby="tab-general"
           hidden
         >
-          <!-- ── Shortcuts section ── -->
-          <section class="section">
-            <h2 class="section-title">Shortcuts</h2>
+          <div class="general-top-row">
+            <!-- ── Shortcuts section ── -->
+            <section class="section">
+              <h2 class="section-title">Shortcuts</h2>
 
-            <div class="field-row">
-              <div class="field">
-                <label for="toggleShortcut">Toggle shortcut</label>
-                <div class="shortcut-input-wrap">
-                  <input
-                    id="toggleShortcut"
-                    type="text"
-                    placeholder="Click to record…"
-                    readonly
-                    class="shortcut-input"
-                  />
-                  <button class="clear-btn" data-target="toggleShortcut" title="Clear">×</button>
+              <div class="field-row">
+                <div class="field">
+                  <label for="toggleShortcut">Toggle shortcut</label>
+                  <div class="shortcut-input-wrap">
+                    <input
+                      id="toggleShortcut"
+                      type="text"
+                      placeholder="Click to record…"
+                      readonly
+                      class="shortcut-input"
+                    />
+                    <button class="clear-btn" data-target="toggleShortcut" title="Clear">×</button>
+                  </div>
+                </div>
+                <div class="field">
+                  <label for="cancelShortcut">Cancel shortcut</label>
+                  <div class="shortcut-input-wrap">
+                    <input
+                      id="cancelShortcut"
+                      type="text"
+                      placeholder="Esc"
+                      readonly
+                      class="shortcut-input"
+                    />
+                    <button class="clear-btn" data-target="cancelShortcut" title="Clear">×</button>
+                  </div>
                 </div>
               </div>
-              <div class="field">
-                <label for="cancelShortcut">Cancel shortcut</label>
-                <div class="shortcut-input-wrap">
-                  <input
-                    id="cancelShortcut"
-                    type="text"
-                    placeholder="Esc"
-                    readonly
-                    class="shortcut-input"
-                  />
-                  <button class="clear-btn" data-target="cancelShortcut" title="Clear">×</button>
-                </div>
-              </div>
-            </div>
-          </section>
+            </section>
 
-          <!-- ── Permissions section ── -->
-          <section class="section" id="permissionsSection" hidden>
-            <h2 class="section-title">Permissions</h2>
-            <div class="permission-list" id="permissionList"></div>
-          </section>
+            <!-- ── Permissions section ── -->
+            <section class="section" id="permissionsSection" hidden>
+              <h2 class="section-title">Permissions</h2>
+              <div class="permission-list" id="permissionList"></div>
+            </section>
+          </div>
 
           <!-- ── Behaviour section ── -->
           <section class="section">
