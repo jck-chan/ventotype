@@ -1,3 +1,4 @@
+import '@fontsource-variable/source-serif-4';
 import {
   CleanupModel,
   DictationError,

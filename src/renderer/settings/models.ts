@@ -88,12 +88,12 @@ const ENDPOINT_OPTIONS: Record<ModelKind, readonly { value: EndpointType; label:
   transcribe: [
     { value: 'openai-transcribe', label: 'OpenAI Transcribe (OpenAI/ORouter/OASR)' },
     { value: 'openai-chat', label: 'OpenAI Chat Completions' },
-    { value: 'vercel-transcribe', label: 'Vercel AI Gateway Transcription' },
-    { value: 'vercel-chat', label: 'Vercel AI Gateway Chat Completions' }
+    { value: 'vercel-transcribe', label: 'Vercel AI Transcription' },
+    { value: 'vercel-chat', label: 'Vercel AI Chat Completions' }
   ],
   text: [
     { value: 'openai-chat', label: 'OpenAI Chat Completions' },
-    { value: 'vercel-chat', label: 'Vercel AI Gateway Chat Completions' }
+    { value: 'vercel-chat', label: 'Vercel AI Chat Completions' }
   ]
 };
 

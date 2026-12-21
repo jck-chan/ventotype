@@ -65,6 +65,7 @@
   "dependencies": {
     "@ai-sdk/gateway": "^4.0.103",
     "@breezystack/lamejs": "^1.2.7",
+    "@fontsource-variable/source-serif-4": "^5.3.2",
     "ai": "^7.0.127",
     "koffi": "^3.1.6"
   }
