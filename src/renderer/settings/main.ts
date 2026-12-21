@@ -19,6 +19,7 @@ import {
 import { initLastError } from './last-error';
 import { initModes, loadModes } from './modes';
 import {
+  captureSavedSnapshot,
   currentModelDirtyVersion,
   flushModelSave,
   initModels,
@@ -80,8 +81,8 @@ function refreshDirtyState(): void {
   window.settingsAPI.setDirty(modelDirty);
 }
 
-function markModelDirty(): void {
-  modelDirty = true;
+function setDirtyState(dirty: boolean): void {
+  modelDirty = dirty;
   refreshDirtyState();
 }
 
@@ -146,6 +147,7 @@ async function save(): Promise<void> {
     loadModes(saved);
     loadPlaygroundModes(saved);
     if (currentModelDirtyVersion() === version) {
+      captureSavedSnapshot();
       modelDirty = false;
     }
     refreshDirtyState();
@@ -173,7 +175,7 @@ initModes(
 );
 
 initModels(
-  markModelDirty,
+  setDirtyState,
   (saved) => {
     modelDirty = false;
     refreshDirtyState();

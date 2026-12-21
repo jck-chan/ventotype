@@ -113,6 +113,40 @@ let saveQueue: Promise<void> = Promise.resolve();
 let copyResetTimer: number | undefined;
 let dirtyVersion = 0;
 let formModified = false;
+let savedFormSnapshot = '';
+
+function readFormSnapshot(): string {
+  if (activeSubtab === 'providers') {
+    if (!getSelectedProvider()) return '';
+    return JSON.stringify({
+      baseURL: providerFields.baseURL.value.trim(),
+      apiKey: providerFields.apiKey.value.trim()
+    });
+  }
+  if (!getSelectedModel()) return '';
+  if (activeModelKind() === 'transcribe') {
+    return JSON.stringify({
+      type: modelFields.endpointType.value,
+      providerId: modelFields.providerId.value,
+      model: modelFields.model.value.trim(),
+      language: modelFields.language.value.trim(),
+      prompt: modelFields.prompt.value.trim(),
+      regexReplacements: readModelReplacementRows()
+    });
+  }
+  return JSON.stringify({
+    type: modelFields.endpointType.value,
+    providerId: modelFields.providerId.value,
+    model: modelFields.model.value.trim(),
+    reasoningEffort: modelFields.reasoningEffort.value,
+    prompt: modelFields.prompt.value.trim(),
+    regexReplacements: readModelReplacementRows()
+  });
+}
+
+export function captureSavedSnapshot(): void {
+  savedFormSnapshot = readFormSnapshot();
+}
 
 export function setModelModified(modified: boolean): void {
   formModified = modified;
@@ -239,6 +273,7 @@ function loadSelectedModelToForm(): void {
       ? 'No cleanup models yet. Create one to run AI text cleanup after transcription.'
       : 'No transcription models yet. Create one to transcribe audio.';
     addFirstModelBtn.textContent = kind === 'text' ? '+ New cleanup model' : '+ New transcription model';
+    savedFormSnapshot = '';
     hideModelIdDropdown();
     return;
   }
@@ -263,6 +298,7 @@ function loadSelectedModelToForm(): void {
   syncGuidance();
   allModelIds = [];
   hideModelIdDropdown();
+  savedFormSnapshot = readFormSnapshot();
 }
 
 function readModelReplacementRows(): ModelRegexReplacement[] {
@@ -391,6 +427,7 @@ function loadSelectedProviderToForm(): void {
   providerFormPanel.hidden = !hasProvider;
   providerTrigger.disabled = !hasProvider;
   if (!p) {
+    savedFormSnapshot = '';
     hideURLDropdown();
     return;
   }
@@ -398,6 +435,7 @@ function loadSelectedProviderToForm(): void {
   providerFields.baseURL.value = p.baseURL;
   providerFields.apiKey.value = p.apiKey;
   hideURLDropdown();
+  savedFormSnapshot = readFormSnapshot();
 }
 
 // ── Shared icons ─────────────────────────────────────────────────────────────
@@ -452,7 +490,7 @@ function renderModelList(): void {
     if (isSelected && showModified) {
       const modified = document.createElement('span');
       modified.className = 'profile-modified';
-      modified.textContent = ' (Modified)';
+      modified.textContent = ' (Unsaved)';
       name.append(modified);
     }
 
@@ -466,7 +504,7 @@ function renderModelList(): void {
     if (showModified) {
       const modified = document.createElement('span');
       modified.className = 'profile-modified';
-      modified.textContent = ' (Modified)';
+      modified.textContent = ' (Unsaved)';
       modelTriggerLabel.append(modified);
     }
   } else {
@@ -591,7 +629,7 @@ function renderProviderList(): void {
     if (isSelected && showModified) {
       const modified = document.createElement('span');
       modified.className = 'profile-modified';
-      modified.textContent = ' (Modified)';
+      modified.textContent = ' (Unsaved)';
       name.append(modified);
     }
 
@@ -605,7 +643,7 @@ function renderProviderList(): void {
     if (showModified) {
       const modified = document.createElement('span');
       modified.className = 'profile-modified';
-      modified.textContent = ' (Modified)';
+      modified.textContent = ' (Unsaved)';
       providerTriggerLabel.append(modified);
     }
   } else {
@@ -1007,14 +1045,14 @@ async function switchSubtab(target: ActiveSubtab): Promise<void> {
 // ── Init & exports ───────────────────────────────────────────────────────────
 
 export function initModels(
-  onDirty: () => void,
+  onDirtyChange: (dirty: boolean) => void,
   onSaved: (saved: Settings) => void,
   onSaveError: (message: string) => void,
   onStructureSaved: (saved: Settings) => void
 ): void {
   markDirtyExternal = () => {
     dirtyVersion += 1;
-    onDirty();
+    onDirtyChange(readFormSnapshot() !== savedFormSnapshot);
   };
 
   prepareChangeSelected = async () => {
