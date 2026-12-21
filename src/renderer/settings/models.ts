@@ -328,7 +328,7 @@ function addCustomArgRow(arg: TranscribeCustomArg): void {
   const keyInput = document.createElement('input');
   keyInput.type = 'text';
   keyInput.className = 'custom-arg-key';
-  keyInput.placeholder = 'Key, e.g. temperature';
+  keyInput.placeholder = 'Key (e.g. "keyTerms")';
   keyInput.setAttribute('aria-label', 'Argument key');
   keyInput.spellcheck = false;
   keyInput.maxLength = 200;
