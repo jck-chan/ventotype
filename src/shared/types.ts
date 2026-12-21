@@ -13,9 +13,17 @@ export interface ModelRegexReplacement {
   replacement: string;
 }
 
+export type JsonValue =
+  | string
+  | number
+  | boolean
+  | null
+  | JsonValue[]
+  | { [key: string]: JsonValue };
+
 export interface TranscribeCustomArg {
   key: string;
-  value: string;
+  value: JsonValue;
 }
 
 /** A reusable API connection (base URL + API key) shared across models. */

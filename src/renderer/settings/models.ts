@@ -6,6 +6,7 @@ import {
   DEFAULT_TRANSCRIBE_MODEL,
   DEFAULT_TRANSCRIPTION_PROMPT,
   EndpointType,
+  JsonValue,
   ModelKind,
   ModelRegexReplacement,
   ProviderConfig,
@@ -313,11 +314,37 @@ function loadSelectedModelToForm(): void {
 
 const MAX_CUSTOM_ARGS = 50;
 
+function parseCustomArgInput(raw: string): JsonValue {
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  try {
+    return JSON.parse(trimmed) as JsonValue;
+  } catch {
+    return raw;
+  }
+}
+
+function formatCustomArgInput(value: JsonValue): string {
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (trimmed) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (typeof parsed !== 'string') return JSON.stringify(value);
+      } catch {
+        // Plain string — show as-is.
+      }
+    }
+    return value;
+  }
+  return JSON.stringify(value);
+}
+
 function readCustomArgRows(): TranscribeCustomArg[] {
   return [...customArgsList.querySelectorAll<HTMLElement>('.profile-replacement-row')]
     .map((row) => ({
       key: row.querySelector<HTMLInputElement>('.custom-arg-key')!.value,
-      value: row.querySelector<HTMLInputElement>('.custom-arg-value')!.value
+      value: parseCustomArgInput(row.querySelector<HTMLInputElement>('.custom-arg-value')!.value)
     }));
 }
 
@@ -337,11 +364,11 @@ function addCustomArgRow(arg: TranscribeCustomArg): void {
   const valInput = document.createElement('input');
   valInput.type = 'text';
   valInput.className = 'custom-arg-value';
-  valInput.placeholder = 'Value';
+  valInput.placeholder = 'Value (string or JSON, e.g. ["a", "b"])';
   valInput.setAttribute('aria-label', 'Argument value');
   valInput.spellcheck = false;
   valInput.maxLength = 10_000;
-  valInput.value = arg.value;
+  valInput.value = formatCustomArgInput(arg.value);
 
   const remove = document.createElement('button');
   remove.type = 'button';

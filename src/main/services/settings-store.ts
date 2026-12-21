@@ -9,6 +9,7 @@ import {
   DEFAULT_PROVIDER,
   DEFAULT_TRANSCRIBE_MODEL,
   defaultSettingsFor,
+  JsonValue,
   ModeConfig,
   ModelKind,
   ModelsData,
@@ -56,14 +57,22 @@ function sanitizeCustomArgs(value: unknown): TranscribeCustomArg[] {
     const key = typeof (item as { key?: unknown }).key === 'string'
       ? (item as { key: string }).key.trim()
       : '';
-    const val = typeof (item as { value?: unknown }).value === 'string'
-      ? (item as { value: string }).value
-      : '';
     if (!key) continue;
-    if (key.length > 200 || val.length > 10_000) {
-      throw new Error(`Custom argument "${key.slice(0, 30)}" is too long.`);
+    if (key.length > 200) throw new Error(`Custom argument "${key.slice(0, 30)}" key is too long.`);
+    const rawVal = (item as { value?: unknown }).value;
+    let serialized: string;
+    try {
+      serialized = JSON.stringify(rawVal === undefined ? '' : rawVal);
+    } catch {
+      throw new Error(`Custom argument "${key}" value must be JSON-serializable.`);
     }
-    result.push({ key, value: val });
+    if (serialized === undefined) {
+      throw new Error(`Custom argument "${key}" value must be JSON-serializable.`);
+    }
+    if (serialized.length > 10_000) {
+      throw new Error(`Custom argument "${key.slice(0, 30)}" value is too long.`);
+    }
+    result.push({ key, value: JSON.parse(serialized) as JsonValue });
   }
   return result;
 }

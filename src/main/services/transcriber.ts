@@ -5,6 +5,7 @@ import {
   DEFAULT_MODELS,
   DEFAULT_TRANSCRIPTION_PROMPT,
   EndpointType,
+  JsonValue,
   ProviderConfig,
   resolveProvider,
   resolveTranscriptionModel,
@@ -205,7 +206,9 @@ export class Transcriber {
       form.append('response_format', 'json');
       for (const arg of modelConfig.customArgs ?? []) {
         const key = arg.key.trim();
-        if (key) form.append(key, arg.value);
+        if (key) {
+          form.append(key, typeof arg.value === 'string' ? arg.value : JSON.stringify(arg.value));
+        }
       }
       body = form;
     }
@@ -333,11 +336,11 @@ export class Transcriber {
 
       const language = modelConfig.language?.trim();
       const providerPrefix = model.includes('/') ? model.split('/')[0] : '';
-      const providerArgs: Record<string, string | number | boolean | null> = {};
+      const providerArgs: Record<string, JsonValue> = {};
       if (providerPrefix === 'openai' && language) providerArgs.language = language;
       for (const arg of modelConfig.customArgs ?? []) {
         const key = arg.key.trim();
-        if (key) providerArgs[key] = parseCustomArgValue(arg.value);
+        if (key) providerArgs[key] = arg.value;
       }
       const result = await transcribeAudio({
         model: gateway.transcriptionModel(model),
@@ -421,15 +424,6 @@ const TASK_SYSTEM_PROMPT = 'Do the following task.';
 function cleanupUserMessage(model: CleanupModel, inputText: string): string {
   const instruction = model.prompt?.trim() || DEFAULT_CLEANUP_PROMPT;
   return `${instruction}\n\n<text>\n${inputText}\n</text>`;
-}
-
-function parseCustomArgValue(raw: string): string | number | boolean | null {
-  const trimmed = raw.trim();
-  if (trimmed === 'true') return true;
-  if (trimmed === 'false') return false;
-  if (trimmed === 'null') return null;
-  if (trimmed !== '' && !Number.isNaN(Number(trimmed))) return Number(trimmed);
-  return raw;
 }
 
 function toBase64(data: Uint8Array | ArrayBuffer): string {
