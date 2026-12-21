@@ -12,6 +12,7 @@ import {
   ReasoningEffort,
   Settings,
   TextEndpointType,
+  TranscribeCustomArg,
   TranscribeEndpointType,
   TranscriptionModel
 } from '@shared/types';
@@ -44,7 +45,11 @@ const addFirstModelBtn = $<HTMLButtonElement>('addFirstModel');
 const modelFormPanel = $('modelFormPanel');
 const languageField = $('languageField');
 const reasoningEffortField = $('reasoningEffortField');
+const promptField = $('promptField');
 const promptHint = $('promptHint');
+const customArgsField = $('customArgsField');
+const customArgsList = $<HTMLDivElement>('customArgsList');
+const addCustomArgBtn = $<HTMLButtonElement>('addCustomArg');
 const copyPromptBtn = $<HTMLButtonElement>('copyPrompt');
 const copyIcon = $('copy-icon');
 const copyDoneIcon = $('copy-done');
@@ -131,6 +136,7 @@ function readFormSnapshot(): string {
       model: modelFields.model.value.trim(),
       language: modelFields.language.value.trim(),
       prompt: modelFields.prompt.value.trim(),
+      customArgs: readCustomArgRows(),
       regexReplacements: readModelReplacementRows()
     });
   }
@@ -249,6 +255,7 @@ function syncFormToSelectedModel(): void {
     t.model = modelFields.model.value.trim();
     t.language = modelFields.language.value.trim();
     t.prompt = modelFields.prompt.value.trim();
+    t.customArgs = readCustomArgRows().filter((arg) => arg.key.trim() !== '');
     t.regexReplacements = readModelReplacementRows();
   } else {
     const c = m as CleanupModel;
@@ -283,15 +290,18 @@ function loadSelectedModelToForm(): void {
   renderProviderSelect(m.providerId);
   modelFields.model.value = m.model;
   modelFields.prompt.value = m.prompt ?? '';
+  customArgsList.replaceChildren();
   if (kind === 'transcribe') {
     const t = m as TranscriptionModel;
     modelFields.language.value = t.language ?? '';
     modelFields.reasoningEffort.value = '';
+    for (const arg of t.customArgs ?? []) addCustomArgRow(arg);
   } else {
     const c = m as CleanupModel;
     modelFields.language.value = '';
     modelFields.reasoningEffort.value = c.reasoningEffort ?? '';
   }
+  syncAddCustomArgButton();
   modelReplacementList.replaceChildren();
   for (const rule of m.regexReplacements ?? []) addModelReplacementRow(rule);
   syncAddModelReplacementButton();
@@ -299,6 +309,61 @@ function loadSelectedModelToForm(): void {
   allModelIds = [];
   hideModelIdDropdown();
   savedFormSnapshot = readFormSnapshot();
+}
+
+const MAX_CUSTOM_ARGS = 50;
+
+function readCustomArgRows(): TranscribeCustomArg[] {
+  return [...customArgsList.querySelectorAll<HTMLElement>('.profile-replacement-row')]
+    .map((row) => ({
+      key: row.querySelector<HTMLInputElement>('.custom-arg-key')!.value,
+      value: row.querySelector<HTMLInputElement>('.custom-arg-value')!.value
+    }));
+}
+
+function addCustomArgRow(arg: TranscribeCustomArg): void {
+  const row = document.createElement('div');
+  row.className = 'profile-replacement-row';
+
+  const keyInput = document.createElement('input');
+  keyInput.type = 'text';
+  keyInput.className = 'custom-arg-key';
+  keyInput.placeholder = 'Key, e.g. temperature';
+  keyInput.setAttribute('aria-label', 'Argument key');
+  keyInput.spellcheck = false;
+  keyInput.maxLength = 200;
+  keyInput.value = arg.key;
+
+  const valInput = document.createElement('input');
+  valInput.type = 'text';
+  valInput.className = 'custom-arg-value';
+  valInput.placeholder = 'Value';
+  valInput.setAttribute('aria-label', 'Argument value');
+  valInput.spellcheck = false;
+  valInput.maxLength = 10_000;
+  valInput.value = arg.value;
+
+  const remove = document.createElement('button');
+  remove.type = 'button';
+  remove.className = 'btn-secondary icon-btn replacement-remove';
+  remove.textContent = '×';
+  remove.title = 'Remove argument';
+  remove.setAttribute('aria-label', 'Remove argument');
+
+  keyInput.addEventListener('input', markDirtyExternal);
+  valInput.addEventListener('input', markDirtyExternal);
+  remove.addEventListener('click', () => {
+    row.remove();
+    syncAddCustomArgButton();
+    markDirtyExternal();
+  });
+  row.append(keyInput, valInput, remove);
+  customArgsList.append(row);
+  syncAddCustomArgButton();
+}
+
+function syncAddCustomArgButton(): void {
+  addCustomArgBtn.disabled = customArgsList.childElementCount >= MAX_CUSTOM_ARGS;
 }
 
 function readModelReplacementRows(): ModelRegexReplacement[] {
@@ -379,6 +444,8 @@ function syncGuidance(): void {
 
   languageField.hidden = isText;
   reasoningEffortField.hidden = !isText;
+  promptField.hidden = !isText && !isChat;
+  customArgsField.hidden = isText || isChat;
   modelFields.model.placeholder = isText
     ? 'gpt-4o-mini'
     : modelFields.endpointType.value === 'openai-transcribe'
@@ -391,11 +458,10 @@ function syncGuidance(): void {
     modelFields.prompt.placeholder = DEFAULT_CLEANUP_PROMPT;
     promptHint.textContent =
       'Sent with the transcribed text in the user message. Leave empty to use the built-in prompt (<t>...</t>).';
-  } else {
-    modelFields.prompt.placeholder = isChat ? DEFAULT_TRANSCRIPTION_PROMPT : '';
-    promptHint.textContent = isChat
-      ? 'Sent with the audio in the user message. Leave empty to use the built-in prompt (<t>...</t>).'
-      : 'Optional vocabulary hint for Whisper — proper nouns, acronyms, or jargon likely to appear. Leave empty to send none.';
+  } else if (isChat) {
+    modelFields.prompt.placeholder = DEFAULT_TRANSCRIPTION_PROMPT;
+    promptHint.textContent =
+      'Sent with the audio in the user message. Leave empty to use the built-in prompt (<t>...</t>).';
   }
   syncCopyButton();
 }
@@ -1214,6 +1280,13 @@ export function initModels(
   addProviderBtn.addEventListener('click', createProvider);
   addFirstProviderBtn.addEventListener('click', createProvider);
 
+  addCustomArgBtn.addEventListener('click', () => {
+    if (addCustomArgBtn.disabled) return;
+    addCustomArgRow({ key: '', value: '' });
+    markDirtyExternal();
+    customArgsList.querySelector<HTMLInputElement>('.profile-replacement-row:last-child .custom-arg-key')?.focus();
+  });
+
   addModelReplacementBtn.addEventListener('click', () => {
     if (addModelReplacementBtn.disabled) return;
     addModelReplacementRow({ pattern: '', replacement: '' });
@@ -1330,6 +1403,7 @@ export function loadModels(s: Settings): void {
   providers = (s.providers ?? []).map((p) => ({ ...p }));
   transcriptionModels = (s.transcriptionModels ?? []).map((model) => ({
     ...model,
+    customArgs: (model.customArgs ?? []).map((arg) => ({ ...arg })),
     regexReplacements: (model.regexReplacements ?? []).map((rule) => ({ ...rule }))
   }));
   cleanupModels = (s.cleanupModels ?? []).map((model) => ({

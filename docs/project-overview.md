@@ -95,11 +95,7 @@ which copies `effectivePrompt()` — the typed text, or the built-in prompt a ch
 would fall back to. It's disabled on the transcription type while the field is empty,
 since those send nothing at all then.
 
-The `openai-transcribe` type sends a nonempty **Prompt** as a transcription hint,
-often used for vocabulary or style rather than instructions. OpenRouter accepts
-this multipart field but currently ignores it. An empty field sends nothing;
-there's no `DEFAULT_TRANSCRIPTION_PROMPT`-style fallback. See `whisperPrompt()`
-vs `transcriptionPrompt()` in `transcriber.ts`.
+The Prompt field only appears on chat completion endpoints (`openai-chat` and `vercel-chat`, plus all cleanup models). Transcribe endpoints (`openai-transcribe` and `vercel-transcribe`) instead provide a **Custom arguments** key-value list (`customArgs`), whose entries are appended directly to multipart `FormData` (OpenAI-compatible) or `providerOptions` (Vercel AI SDK).
 
 Settings → Behaviour offers MP3 (the default), WebM, or WAV for every profile type.
 MP3 and WAV capture raw microphone PCM with AudioWorklet, then resample to 16 kHz

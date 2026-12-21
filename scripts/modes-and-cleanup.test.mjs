@@ -167,6 +167,8 @@ test('Transcriber.transcribe and cleanText resolve providers, apply <t>...</t> r
     providerId: 'prov-1',
     model: 'whisper-1',
     language: '',
+    prompt: 'should-not-be-sent',
+    customArgs: [{ key: 'temperature', value: '0' }, { key: 'hotwords', value: 'VentoType' }],
     regexReplacements: []
   };
   const cleanupModel = {
@@ -215,6 +217,9 @@ test('Transcriber.transcribe and cleanText resolve providers, apply <t>...</t> r
   assert.deepEqual(typed, ['Hello VentoType!']);
   assert.equal(requests.length, 2);
   assert.equal(requests[0].headers.Authorization, 'Bearer secret-key');
+  assert.equal(requests[0].body.get('prompt'), null);
+  assert.equal(requests[0].body.get('temperature'), '0');
+  assert.equal(requests[0].body.get('hotwords'), 'VentoType');
   assert.equal(requests[1].headers.Authorization, 'Bearer secret-key');
   const cleanupBody = JSON.parse(requests[1].body);
   assert.equal(cleanupBody.reasoning_effort, 'low');

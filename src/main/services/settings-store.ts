@@ -17,6 +17,7 @@ import {
   ProvidersData,
   ReasoningEffort,
   Settings,
+  TranscribeCustomArg,
   TranscriptionModel
 } from '@shared/types';
 import { readJsonFile, writeJsonAtomic } from '../user-data/json-io';
@@ -46,7 +47,29 @@ function sanitizeProvider(provider: ProviderConfig): ProviderConfig {
   };
 }
 
+function sanitizeCustomArgs(value: unknown): TranscribeCustomArg[] {
+  if (!Array.isArray(value)) return [];
+  if (value.length > 50) throw new Error('At most 50 custom arguments are allowed.');
+  const result: TranscribeCustomArg[] = [];
+  for (const item of value) {
+    if (!item || typeof item !== 'object') continue;
+    const key = typeof (item as { key?: unknown }).key === 'string'
+      ? (item as { key: string }).key.trim()
+      : '';
+    const val = typeof (item as { value?: unknown }).value === 'string'
+      ? (item as { value: string }).value
+      : '';
+    if (!key) continue;
+    if (key.length > 200 || val.length > 10_000) {
+      throw new Error(`Custom argument "${key.slice(0, 30)}" is too long.`);
+    }
+    result.push({ key, value: val });
+  }
+  return result;
+}
+
 function sanitizeTranscriptionModel(model: TranscriptionModel): TranscriptionModel {
+  const customArgs = sanitizeCustomArgs(model.customArgs);
   return {
     id: model.id,
     name: model.name,
@@ -55,6 +78,7 @@ function sanitizeTranscriptionModel(model: TranscriptionModel): TranscriptionMod
     model: model.model ?? '',
     language: model.language ?? '',
     ...(model.prompt !== undefined ? { prompt: model.prompt } : {}),
+    ...(customArgs.length > 0 ? { customArgs } : {}),
     regexReplacements: validateModelReplacements(model.regexReplacements)
   };
 }

@@ -317,6 +317,28 @@
                   <p class="hint" id="promptHint"></p>
                 </div>
 
+                <div class="profile-replacements" id="customArgsField" hidden>
+                  <div class="profile-replacements-head">
+                    <div class="profile-replacements-title">
+                      <h2 class="section-title">Custom arguments</h2>
+                      <button
+                        type="button"
+                        class="info-tip"
+                        aria-label="Extra key-value fields appended to the transcription request (e.g. temperature, prompt, diarize)."
+                        data-tooltip="Extra key-value fields appended to the transcription request (e.g. temperature, prompt, diarize)."
+                      >
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                          <circle cx="12" cy="12" r="9.5" stroke="currentColor" stroke-width="2"/>
+                          <path d="M12 11v5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+                          <circle cx="12" cy="7.5" r="1.1" fill="currentColor"/>
+                        </svg>
+                      </button>
+                    </div>
+                    <button type="button" class="btn-secondary" id="addCustomArg">+ Add argument</button>
+                  </div>
+                  <div id="customArgsList" class="profile-replacement-list"></div>
+                </div>
+
                 <div class="profile-replacements">
                   <div class="profile-replacements-head">
                     <div class="profile-replacements-title">

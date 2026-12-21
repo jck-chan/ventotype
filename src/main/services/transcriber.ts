@@ -202,8 +202,11 @@ export class Transcriber {
       form.append('file', new Blob([audioData as BlobPart], { type: mimeType }), `audio.${ext}`);
       form.append('model', model);
       if (language) form.append('language', language);
-      if (whisperPrompt(modelConfig)) form.append('prompt', whisperPrompt(modelConfig));
       form.append('response_format', 'json');
+      for (const arg of modelConfig.customArgs ?? []) {
+        const key = arg.key.trim();
+        if (key) form.append(key, arg.value);
+      }
       body = form;
     }
 
@@ -329,12 +332,18 @@ export class Transcriber {
       }
 
       const language = modelConfig.language?.trim();
-      const prompt = whisperPrompt(modelConfig);
+      const providerPrefix = model.includes('/') ? model.split('/')[0] : '';
+      const providerArgs: Record<string, string | number | boolean | null> = {};
+      if (providerPrefix === 'openai' && language) providerArgs.language = language;
+      for (const arg of modelConfig.customArgs ?? []) {
+        const key = arg.key.trim();
+        if (key) providerArgs[key] = parseCustomArgValue(arg.value);
+      }
       const result = await transcribeAudio({
         model: gateway.transcriptionModel(model),
         audio,
-        ...(model.startsWith('openai/') && (language || prompt) ? {
-          providerOptions: { openai: { ...(language ? { language } : {}), ...(prompt ? { prompt } : {}) } }
+        ...(providerPrefix && Object.keys(providerArgs).length > 0 ? {
+          providerOptions: { [providerPrefix]: providerArgs }
         } : {}),
         abortSignal: signal
       });
@@ -414,13 +423,13 @@ function cleanupUserMessage(model: CleanupModel, inputText: string): string {
   return `${instruction}\n\n<text>\n${inputText}\n</text>`;
 }
 
-/**
- * Whisper's `prompt` biases vocabulary/style (proper nouns, acronyms, a
- * continuation cue) rather than instructing the model — so unlike the chat
- * prompt, an empty field means "send nothing," not a built-in default.
- */
-function whisperPrompt(model: TranscriptionModel): string {
-  return model.prompt?.trim() ?? '';
+function parseCustomArgValue(raw: string): string | number | boolean | null {
+  const trimmed = raw.trim();
+  if (trimmed === 'true') return true;
+  if (trimmed === 'false') return false;
+  if (trimmed === 'null') return null;
+  if (trimmed !== '' && !Number.isNaN(Number(trimmed))) return Number(trimmed);
+  return raw;
 }
 
 function toBase64(data: Uint8Array | ArrayBuffer): string {

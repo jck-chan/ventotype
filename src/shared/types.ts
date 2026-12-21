@@ -13,6 +13,11 @@ export interface ModelRegexReplacement {
   replacement: string;
 }
 
+export interface TranscribeCustomArg {
+  key: string;
+  value: string;
+}
+
 /** A reusable API connection (base URL + API key) shared across models. */
 export interface ProviderConfig {
   id: string;
@@ -29,11 +34,10 @@ export interface TranscriptionModel {
   providerId: string;
   model: string;
   language: string;
-  /**
-   * - Chat types: instruction sent with the audio in the user message (empty falls back to `DEFAULT_TRANSCRIPTION_PROMPT`)
-   * - Transcribe types: Whisper vocabulary/style hint (empty sends nothing)
-   */
+  /** Chat types only: instruction sent with the audio in the user message (empty falls back to `DEFAULT_TRANSCRIPTION_PROMPT`). */
   prompt?: string;
+  /** Transcribe types only: custom key-value arguments appended to the transcription request. */
+  customArgs?: TranscribeCustomArg[];
   /** Applied in order to this model's output right after it returns. */
   regexReplacements?: ModelRegexReplacement[];
 }
@@ -135,6 +139,7 @@ export const DEFAULT_TRANSCRIBE_MODEL: TranscriptionModel = {
   providerId: DEFAULT_PROVIDER.id,
   model: 'whisper-1',
   language: '',
+  customArgs: [],
   regexReplacements: []
 };
 
