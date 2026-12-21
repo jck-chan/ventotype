@@ -14,6 +14,11 @@ private let chunkSize = 20
 /// Between runs, so a receiving app that processes events lazily keeps up.
 private let chunkPauseMicroseconds: UInt32 = 500
 
+/// Between Command+V modifier/key transitions so WindowServer and target apps
+/// (especially Chromium/Electron) never coalesce or reorder Command up/down
+/// around the V keystroke.
+private let pasteStepPauseMicroseconds: UInt32 = 8_000
+
 @_cdecl("type_text")
 public func type_text(_ utf8: UnsafePointer<CChar>?) {
     guard let utf8 else { return }
@@ -33,7 +38,10 @@ public func type_text(_ utf8: UnsafePointer<CChar>?) {
 @_cdecl("paste_text")
 public func paste_text() -> Int32 {
     guard let events = pasteEvents() else { return 0 }
-    for event in events { event.post(tap: .cgSessionEventTap) }
+    for (index, event) in events.enumerated() {
+        event.post(tap: .cgSessionEventTap)
+        if index + 1 < events.count { usleep(pasteStepPauseMicroseconds) }
+    }
     return 1
 }
 

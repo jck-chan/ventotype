@@ -146,6 +146,9 @@ function pasteWindows(): void {
 
 // How long to wait for the OS to reflect our clipboard write before pasting.
 const CLIPBOARD_WRITE_TIMEOUT_MS = 500;
+// Give the OS pasteboard daemon a moment to propagate the write cross-process
+// before firing Command+V / Control+V.
+const CLIPBOARD_SETTLE_MS = 35;
 // Let the focused app consume the paste before any optional clipboard copy.
 const PASTE_SETTLE_MS = 120;
 
@@ -154,6 +157,7 @@ async function pasteViaClipboard(text: string): Promise<void> {
   // Wait until the OS actually reflects our write before pasting, so the paste
   // can never fire against stale clipboard contents.
   await waitForClipboardText(text, CLIPBOARD_WRITE_TIMEOUT_MS);
+  await delay(CLIPBOARD_SETTLE_MS);
 
   try {
     switch (process.platform) {
