@@ -627,6 +627,78 @@ select.select option { background: var(--bg); color: var(--text); }
 
 .profile-modified { color: var(--text-muted); }
 
+/* ── Models sub-tabs ─────────────────────────────────────────────────────── */
+.subtab-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.subtab-list {
+  display: inline-flex;
+  gap: 4px;
+  padding: 3px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.subtab-island-right {
+  margin-left: auto;
+}
+
+.subview {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.subview[hidden] { display: none; }
+
+.subtab-btn {
+  background: transparent;
+  color: var(--text-muted);
+  border: 1px solid transparent;
+  border-radius: calc(var(--radius-sm) - 2px);
+  font-size: 12px;
+  font-weight: 600;
+  font-family: inherit;
+  padding: 5px 12px;
+  cursor: pointer;
+  transition: background 140ms, border-color 140ms, color 140ms;
+  -webkit-app-region: no-drag;
+}
+
+.subtab-btn:hover {
+  color: var(--text);
+}
+
+.subtab-btn:focus-visible {
+  outline: none;
+  border-color: var(--border-focus);
+  box-shadow: 0 0 0 3px var(--accent-dim);
+}
+
+.subtab-btn.active {
+  background: var(--accent-dim);
+  border-color: rgba(124,58,237,0.28);
+  color: var(--text);
+}
+
+.profile-panel[hidden] { display: none; }
+
+.empty-models-state {
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.empty-models-copy {
+  font-size: 13px;
+  color: var(--text-muted);
+  line-height: 1.45;
+}
+
 /* Only the handle starts a drag — pointer-down on it flips the row's draggable
    flag, so plain clicks anywhere else still select the profile. */
 .profile-grip {

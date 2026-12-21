@@ -20,15 +20,27 @@
 
       <nav class="tab-list" role="tablist" aria-label="Settings sections">
         <button
-          id="tab-profiles"
+          id="tab-modes"
           class="tab-btn active"
           type="button"
           role="tab"
           aria-selected="true"
-          aria-controls="profiles-panel"
-          data-tab-target="profiles-panel"
+          aria-controls="modes-panel"
+          data-tab-target="modes-panel"
         >
-          Profiles
+          Modes
+        </button>
+        <button
+          id="tab-models"
+          class="tab-btn"
+          type="button"
+          role="tab"
+          aria-selected="false"
+          aria-controls="models-panel"
+          tabindex="-1"
+          data-tab-target="models-panel"
+        >
+          Models
         </button>
         <button
           id="tab-general"
@@ -69,36 +81,33 @@
       </nav>
 
       <main class="content">
+        <!-- ── Modes tab ── -->
         <div
-          id="profiles-panel"
+          id="modes-panel"
           class="tab-panel active"
           role="tabpanel"
-          aria-labelledby="tab-profiles"
+          aria-labelledby="tab-modes"
         >
           <section class="section">
             <div class="profile-bar">
-              <!-- Custom listbox rather than <select>: the rows carry drag handles
-                   for reordering, which a native option list can't render. -->
-              <div class="profile-picker" id="profilePicker">
+              <div class="profile-picker" id="modePicker">
                 <button
                   type="button"
                   class="profile-trigger"
-                  id="profileTrigger"
+                  id="modeTrigger"
                   aria-haspopup="listbox"
                   aria-expanded="false"
                 >
-                  <span id="profileTriggerLabel"></span>
+                  <span id="modeTriggerLabel"></span>
                 </button>
                 <ul
                   class="profile-dropdown"
-                  id="profileDropdown"
+                  id="modeDropdown"
                   role="listbox"
-                  aria-label="Connection profiles"
+                  aria-label="Dictation modes"
                 ></ul>
               </div>
-              <!-- Rename and delete live on each dropdown row (renderProfileList), so
-                   they act on the profile you point at rather than the active one. -->
-              <button class="btn-secondary" id="addProfile" title="New profile">+ New</button>
+              <button class="btn-secondary" id="addMode" title="New mode">+ New</button>
             </div>
 
             <!-- Last dictation failure. Hidden until something actually fails. -->
@@ -123,18 +132,234 @@
               >×</button>
             </div>
 
-            <div class="profile-panel">
+            <div class="profile-panel empty-models-state" id="emptyModesState" hidden>
+              <p class="empty-models-copy">No modes yet. Create one to pair a transcription model with optional AI text cleanup.</p>
+              <div>
+                <button type="button" class="btn-primary" id="addFirstMode">+ New mode</button>
+              </div>
+            </div>
+
+            <div class="profile-panel" id="modeFormPanel">
               <div class="field">
-                <label for="endpointType">Endpoint type</label>
-                <select id="endpointType" class="select">
-                  <option value="openai-transcribe">OpenAI Transcribe (OpenAI/ORouter/OASR)</option>
-                  <option value="openai-chat">OpenAI Chat Completions</option>
-                  <option value="vercel-transcribe">Vercel AI Gateway Transcription</option>
-                  <option value="vercel-chat">Vercel AI Gateway Chat Completions</option>
-                </select>
+                <label for="modeTranscriptionModel">Transcription model</label>
+                <select id="modeTranscriptionModel" class="select"></select>
               </div>
 
-              <div class="field-row">
+              <div class="field">
+                <label for="modeCleanupModel">AI text cleanup <span class="label-hint">(optional)</span></label>
+                <select id="modeCleanupModel" class="select"></select>
+                <p class="hint" id="modeCleanupHint"></p>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <!-- ── Models tab ── -->
+        <div
+          id="models-panel"
+          class="tab-panel"
+          role="tabpanel"
+          aria-labelledby="tab-models"
+          hidden
+        >
+          <section class="section">
+            <div class="subtab-row">
+              <div class="subtab-list" role="tablist" aria-label="Model categories">
+                <button
+                  id="subtab-transcribe"
+                  class="subtab-btn active"
+                  type="button"
+                  role="tab"
+                  aria-selected="true"
+                  data-model-kind="transcribe"
+                >
+                  Transcribe
+                </button>
+                <button
+                  id="subtab-text"
+                  class="subtab-btn"
+                  type="button"
+                  role="tab"
+                  aria-selected="false"
+                  tabindex="-1"
+                  data-model-kind="text"
+                >
+                  Cleanup
+                </button>
+              </div>
+              <div class="subtab-list subtab-island-right" role="tablist" aria-label="Providers">
+                <button
+                  id="subtab-providers"
+                  class="subtab-btn"
+                  type="button"
+                  role="tab"
+                  aria-selected="false"
+                  tabindex="-1"
+                >
+                  Providers
+                </button>
+              </div>
+            </div>
+
+            <div id="modelsView" class="subview">
+              <div class="profile-bar">
+                <!-- Custom listbox rather than <select>: the rows carry drag handles
+                     for reordering, which a native option list can't render. -->
+                <div class="profile-picker" id="modelPicker">
+                  <button
+                    type="button"
+                    class="profile-trigger"
+                    id="modelTrigger"
+                    aria-haspopup="listbox"
+                    aria-expanded="false"
+                  >
+                    <span id="modelTriggerLabel"></span>
+                  </button>
+                  <ul
+                    class="profile-dropdown"
+                    id="modelDropdown"
+                    role="listbox"
+                    aria-label="Models"
+                  ></ul>
+                </div>
+                <button class="btn-secondary" id="addModel" title="New model">+ New</button>
+              </div>
+
+              <div class="profile-panel empty-models-state" id="emptyModelsState" hidden>
+                <p class="empty-models-copy" id="emptyModelsCopy">No cleanup models yet. Create one to run AI text cleanup after transcription.</p>
+                <div>
+                  <button type="button" class="btn-primary" id="addFirstModel">+ New model</button>
+                </div>
+              </div>
+
+              <div class="profile-panel" id="modelFormPanel">
+                <div class="field-row">
+                  <div class="field">
+                    <label for="endpointType">Endpoint type</label>
+                    <select id="endpointType" class="select">
+                      <option value="openai-transcribe">OpenAI Transcribe (OpenAI/ORouter/OASR)</option>
+                      <option value="openai-chat">OpenAI Chat Completions</option>
+                      <option value="vercel-transcribe">Vercel AI Gateway Transcription</option>
+                      <option value="vercel-chat">Vercel AI Gateway Chat Completions</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label for="modelProvider">Provider</label>
+                    <select id="modelProvider" class="select"></select>
+                  </div>
+                </div>
+
+                <div class="field-row">
+                  <div class="field">
+                    <label for="model">Model ID</label>
+                    <div class="model-input-wrap">
+                      <input
+                        id="model"
+                        type="text"
+                        placeholder="whisper-1"
+                        autocomplete="off"
+                        spellcheck="false"
+                      />
+                      <ul class="model-dropdown" id="model-dropdown"></ul>
+                      <button class="refresh-btn" id="refreshModels" title="Fetch available models">
+                        <svg id="refresh-icon" width="14" height="14" viewBox="0 0 24 24" fill="none">
+                          <path d="M23 4v6h-6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                          <path d="M1 20v-6h6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                          <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                        </svg>
+                      </button>
+                    </div>
+                  </div>
+                  <div class="field" id="languageField">
+                    <label for="language">Language <span class="label-hint">(optional)</span></label>
+                    <input
+                      id="language"
+                      type="text"
+                      placeholder="auto-detect"
+                      autocomplete="off"
+                      spellcheck="false"
+                    />
+                  </div>
+                  <div class="field" id="reasoningEffortField" hidden>
+                    <label for="reasoningEffort">Reasoning effort <span class="label-hint">(optional)</span></label>
+                    <select id="reasoningEffort" class="select">
+                      <option value="">Default</option>
+                      <option value="none">None</option>
+                      <option value="minimal">Minimal</option>
+                      <option value="low">Low</option>
+                      <option value="medium">Medium</option>
+                      <option value="high">High</option>
+                      <option value="xhigh">Extra high</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div class="field" id="promptField">
+                  <div class="field-head">
+                    <label for="prompt">Prompt <span class="label-hint">(optional)</span></label>
+                    <button
+                      type="button"
+                      class="btn-secondary icon-btn small"
+                      id="copyPrompt"
+                      title="Copy the prompt sent with the request"
+                      aria-label="Copy prompt"
+                    >
+                      <svg id="copy-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                        <rect x="9" y="9" width="12" height="12" rx="2" stroke="currentColor" stroke-width="2"/>
+                        <path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                      </svg>
+                      <svg id="copy-done" width="14" height="14" viewBox="0 0 24 24" fill="none" class="hidden" aria-hidden="true">
+                        <path d="M5 13l4 4L19 7" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+                      </svg>
+                    </button>
+                  </div>
+                  <textarea id="prompt" rows="5" spellcheck="false"></textarea>
+                  <p class="hint" id="promptHint"></p>
+                </div>
+
+                <div class="profile-replacements">
+                  <div class="profile-replacements-head">
+                    <div>
+                      <h2 class="section-title">Regex replacements</h2>
+                      <p class="hint">Applied in order to this model’s output. Use JavaScript regex patterns and $1, $2, etc. for capture groups.</p>
+                    </div>
+                    <button type="button" class="btn-secondary" id="addModelReplacement">+ Add rule</button>
+                  </div>
+                  <div id="modelReplacementList" class="profile-replacement-list"></div>
+                </div>
+              </div>
+            </div>
+
+            <div id="providersView" class="subview" hidden>
+              <div class="profile-bar">
+                <div class="profile-picker" id="providerPicker">
+                  <button
+                    type="button"
+                    class="profile-trigger"
+                    id="providerTrigger"
+                    aria-haspopup="listbox"
+                    aria-expanded="false"
+                  >
+                    <span id="providerTriggerLabel"></span>
+                  </button>
+                  <ul
+                    class="profile-dropdown"
+                    id="providerDropdown"
+                    role="listbox"
+                    aria-label="Providers"
+                  ></ul>
+                </div>
+                <button class="btn-secondary" id="addProvider" title="New provider">+ New</button>
+              </div>
+
+              <div class="profile-panel empty-models-state" id="emptyProvidersState" hidden>
+                <p class="empty-models-copy">No providers yet. Add one with a Base URL and API key to use in your models.</p>
+                <div>
+                  <button type="button" class="btn-primary" id="addFirstProvider">+ New provider</button>
+                </div>
+              </div>
+
+              <div class="profile-panel" id="providerFormPanel">
                 <div class="field">
                   <label for="baseURL">Base URL</label>
                   <div class="base-url-input-wrap">
@@ -152,6 +377,7 @@
                     <ul class="base-url-dropdown" id="base-url-dropdown" role="listbox"></ul>
                   </div>
                 </div>
+
                 <div class="field">
                   <label for="apiKey">API key</label>
                   <div class="input-wrapper">
@@ -175,90 +401,11 @@
                   </div>
                 </div>
               </div>
-
-              <div class="field-row">
-                <div class="field">
-                  <label for="model">Model</label>
-                  <div class="model-input-wrap">
-                    <input
-                      id="model"
-                      type="text"
-                      placeholder="whisper-1"
-                      autocomplete="off"
-                      spellcheck="false"
-                    />
-                    <ul class="model-dropdown" id="model-dropdown"></ul>
-                    <button class="refresh-btn" id="refreshModels" title="Fetch available models">
-                      <svg id="refresh-icon" width="14" height="14" viewBox="0 0 24 24" fill="none">
-                        <path d="M23 4v6h-6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-                        <path d="M1 20v-6h6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-                        <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-                      </svg>
-                    </button>
-                  </div>
-                </div>
-                <div class="field">
-                  <label for="language">Language <span class="label-hint">(optional)</span></label>
-                  <input
-                    id="language"
-                    type="text"
-                    placeholder="auto-detect"
-                    autocomplete="off"
-                    spellcheck="false"
-                  />
-                </div>
-              </div>
-
-              <!-- Meaning depends on endpoint type: an instruction on openai-chat
-                   (placeholder shows DEFAULT_TRANSCRIPTION_PROMPT), or Whisper's
-                   own vocabulary/style-bias prompt on the transcription type
-                   (no built-in default there) — text updated by syncPromptGuidance(). -->
-              <div class="field" id="promptField">
-                <div class="field-head">
-                  <label for="prompt">Prompt <span class="label-hint">(optional)</span></label>
-                  <button
-                    type="button"
-                    class="btn-secondary icon-btn small"
-                    id="copyPrompt"
-                    title="Copy the prompt sent with the audio"
-                    aria-label="Copy prompt"
-                  >
-                    <svg id="copy-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                      <rect x="9" y="9" width="12" height="12" rx="2" stroke="currentColor" stroke-width="2"/>
-                      <path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-                    </svg>
-                    <svg id="copy-done" width="14" height="14" viewBox="0 0 24 24" fill="none" class="hidden" aria-hidden="true">
-                      <path d="M5 13l4 4L19 7" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-                    </svg>
-                  </button>
-                </div>
-                <textarea id="prompt" rows="5" spellcheck="false"></textarea>
-                <p class="hint" id="promptHint"></p>
-              </div>
-
-              <!-- openai-chat only (shown/hidden by syncPromptGuidance()): the user
-                   turn sent with the audio, since a system prompt alone reads as
-                   background rules to most models. -->
-              <div class="field" id="executionMessageField">
-                <label for="executionMessage">Execution message <span class="label-hint">(optional)</span></label>
-                <textarea id="executionMessage" rows="2" spellcheck="false"></textarea>
-                <p class="hint" id="executionMessageHint"></p>
-              </div>
-
-              <div class="profile-replacements">
-                <div class="profile-replacements-head">
-                  <div>
-                    <h2 class="section-title">Regex replacements</h2>
-                    <p class="hint">Applied in order. Use JavaScript regex patterns and $1, $2, etc. for capture groups.</p>
-                  </div>
-                  <button type="button" class="btn-secondary" id="addProfileReplacement">+ Add rule</button>
-                </div>
-                <div id="profileReplacementList" class="profile-replacement-list"></div>
-              </div>
             </div>
           </section>
         </div>
 
+        <!-- ── Settings tab ── -->
         <div
           id="general-panel"
           class="tab-panel"
@@ -301,8 +448,6 @@
           </section>
 
           <!-- ── Permissions section ── -->
-          <!-- Rendered from PERMISSION_META; stays hidden on platforms that
-               don't gate any of these. -->
           <section class="section" id="permissionsSection" hidden>
             <h2 class="section-title">Permissions</h2>
             <div class="permission-list" id="permissionList"></div>
@@ -379,6 +524,7 @@
           </section>
         </div>
 
+        <!-- ── Playground tab ── -->
         <div
           id="playground-panel"
           class="tab-panel"
@@ -388,8 +534,8 @@
         >
           <section class="section">
             <div class="field">
-              <label for="playgroundProfile">Profile</label>
-              <select id="playgroundProfile" class="select"></select>
+              <label for="playgroundMode">Mode</label>
+              <select id="playgroundMode" class="select"></select>
             </div>
 
             <div class="playground-dropzone" id="playgroundDropzone">
@@ -430,6 +576,7 @@
           </section>
         </div>
 
+        <!-- ── Text replacements tab ── -->
         <div
           id="replacements-panel"
           class="tab-panel"
@@ -466,7 +613,7 @@
 
     <dialog id="renameDialog" class="rename-dialog">
       <form id="renameForm" method="dialog">
-        <label for="renameInput">Rename profile</label>
+        <label for="renameInput" id="renameDialogLabel">Rename</label>
         <input id="renameInput" type="text" autocomplete="off" spellcheck="false" />
         <div class="rename-actions">
           <button type="button" class="btn-secondary" id="renameCancel">Cancel</button>

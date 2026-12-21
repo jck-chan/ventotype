@@ -1,4 +1,13 @@
-import { ConnectionProfile, DictationError, TranscribeResult, Settings } from '@shared/types';
+import {
+  CleanupModel,
+  DictationError,
+  ModeConfig,
+  ModelKind,
+  PlaygroundRunResult,
+  ProviderConfig,
+  Settings,
+  TranscriptionModel
+} from '@shared/types';
 import { PermissionId, PermissionState } from '@shared/permissions';
 import {
   appSettingsPatch,
@@ -7,17 +16,17 @@ import {
   openAtLoginValue
 } from './app-settings';
 import { initLastError } from './last-error';
-import { initPermissions } from './permissions';
-import { initPlayground, loadPlaygroundProfiles } from './playground';
+import { initModes, loadModes } from './modes';
 import {
-  currentProfileDirtyVersion,
-  flushProfileSave,
-  initProfiles,
-  loadProfiles,
-  markProfileClean,
-  profilesPatch,
-  setProfileModified
-} from './profiles';
+  currentModelDirtyVersion,
+  flushModelSave,
+  initModels,
+  loadModels,
+  selectedDraft,
+  setModelModified
+} from './models';
+import { initPermissions } from './permissions';
+import { initPlayground, loadPlaygroundModes } from './playground';
 import { initTabs } from './tabs';
 import { initTextReplacements, loadTextReplacements } from './text-replacements';
 
@@ -26,10 +35,13 @@ declare global {
     settingsAPI: {
       get: () => Promise<Settings>;
       set: (patch: Partial<Settings>) => Promise<Settings>;
-      saveActiveProfile: (profile: unknown, activeProfileId: unknown) => Promise<Settings>;
-      saveProfileStructure: (profiles: ConnectionProfile[], activeProfileId: string) => Promise<Settings>;
-      setActiveProfile: (id: string) => Promise<Settings>;
-      confirmDiscardProfile: () => Promise<boolean>;
+      saveActiveProvider: (provider: ProviderConfig) => Promise<Settings>;
+      saveProviderStructure: (providers: ProviderConfig[]) => Promise<Settings>;
+      saveActiveModel: (kind: ModelKind, model: TranscriptionModel | CleanupModel) => Promise<Settings>;
+      saveModelStructure: (kind: ModelKind, models: (TranscriptionModel | CleanupModel)[]) => Promise<Settings>;
+      saveModes: (modes: ModeConfig[], activeModeId: string) => Promise<Settings>;
+      setActiveMode: (id: string) => Promise<Settings>;
+      confirmDiscardModel: () => Promise<boolean>;
       setDirty: (dirty: boolean) => void;
       openTextReplacementsFolder: () => Promise<string>;
       createTextReplacementSet: () => Promise<Settings>;
@@ -50,25 +62,25 @@ declare global {
       playgroundTranscribe: (
         audio: ArrayBuffer,
         mimeType: string,
-        profileId: string
-      ) => Promise<TranscribeResult>;
+        modeId: string
+      ) => Promise<PlaygroundRunResult>;
     };
   }
 }
 
 const statusEl = document.getElementById('status') as HTMLSpanElement;
 
-let profileDirty = false;
+let modelDirty = false;
 let appSavePromise: Promise<void> = Promise.resolve();
 
 function refreshDirtyState(): void {
-  document.title = profileDirty ? 'VentoType *' : 'VentoType';
-  setProfileModified(profileDirty);
-  window.settingsAPI.setDirty(profileDirty);
+  document.title = modelDirty ? 'VentoType *' : 'VentoType';
+  setModelModified(modelDirty);
+  window.settingsAPI.setDirty(modelDirty);
 }
 
-function markProfileDirty(): void {
-  profileDirty = true;
+function markModelDirty(): void {
+  modelDirty = true;
   refreshDirtyState();
 }
 
@@ -86,7 +98,7 @@ function markAppSettingsDirty(): void {
 }
 
 function markClean(): void {
-  profileDirty = false;
+  modelDirty = false;
   refreshDirtyState();
 }
 
@@ -108,10 +120,11 @@ async function load(): Promise<void> {
       window.settingsAPI.get(),
       window.settingsAPI.getLoginItem()
     ]);
-    loadProfiles(s);
+    loadModes(s);
+    loadModels(s);
     loadAppSettings(s, openAtLogin);
     loadTextReplacements(s);
-    loadPlaygroundProfiles(s);
+    loadPlaygroundModes(s);
     markClean();
   } catch (err) {
     showStatus('Failed to load settings.', 'err');
@@ -121,18 +134,21 @@ async function load(): Promise<void> {
 
 async function save(): Promise<void> {
   try {
-    await flushProfileSave();
-    const profileVersion = currentProfileDirtyVersion();
-    const { profiles, activeProfileId } = profilesPatch();
-    const profile = profiles.find((item) => item.id === activeProfileId);
-    if (!profile) throw new Error('Profile not found.');
-    const saved = await window.settingsAPI.saveActiveProfile(profile, activeProfileId);
-    loadPlaygroundProfiles(saved);
-    if (currentProfileDirtyVersion() === profileVersion) {
-      profileDirty = false;
-      markProfileClean();
+    await flushModelSave();
+    const version = currentModelDirtyVersion();
+    const draft = selectedDraft();
+    if (!draft) return;
+    const saved = draft.target === 'provider'
+      ? await window.settingsAPI.saveActiveProvider(draft.provider)
+      : await window.settingsAPI.saveActiveModel(draft.kind, draft.model);
+    if (draft.target === 'provider') loadModels(saved);
+    loadModes(saved);
+    loadPlaygroundModes(saved);
+    if (currentModelDirtyVersion() === version) {
+      modelDirty = false;
     }
     refreshDirtyState();
+    showStatus(draft.target === 'provider' ? 'Provider saved.' : 'Model saved.', 'ok');
   } catch (err) {
     showStatus((err as Error).message ?? 'Failed to save.', 'err');
     console.error(err);
@@ -145,19 +161,33 @@ initPermissions();
 initPlayground();
 initAppSettings(markAppSettingsDirty);
 initTextReplacements(showStatus);
-initProfiles(
-  markProfileDirty,
+
+initModes(
   (saved) => {
-    profileDirty = false;
-    markProfileClean();
-    refreshDirtyState();
+    loadPlaygroundModes(saved);
   },
   (message) => {
-    profileDirty = true;
+    showStatus(message, 'err');
+  }
+);
+
+initModels(
+  markModelDirty,
+  (saved) => {
+    modelDirty = false;
+    refreshDirtyState();
+    loadModes(saved);
+    loadPlaygroundModes(saved);
+  },
+  (message) => {
+    modelDirty = true;
     refreshDirtyState();
     showStatus(message, 'err');
   },
-  loadPlaygroundProfiles
+  (saved) => {
+    loadModes(saved);
+    loadPlaygroundModes(saved);
+  }
 );
 
 document.addEventListener('keydown', (e) => {

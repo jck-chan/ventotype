@@ -1,10 +1,10 @@
-import { ConnectionProfile, TranscribeResult, Settings } from '@shared/types';
+import { ModeConfig, PlaygroundRunResult, Settings } from '@shared/types';
 import { getMicrophoneStream } from '../shared/microphone';
 import { AudioRecording, startAudioRecording } from '../shared/recording';
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 
-const profileSelect = $<HTMLSelectElement>('playgroundProfile');
+const modeSelect = $<HTMLSelectElement>('playgroundMode');
 const recordBtn = $<HTMLButtonElement>('playgroundRecordBtn');
 const recordLabel = $('playgroundRecordLabel');
 const browseBtn = $<HTMLButtonElement>('playgroundBrowseBtn');
@@ -25,7 +25,7 @@ const jsonBody = $('playgroundJsonBody');
 const copyJsonBtn = $<HTMLButtonElement>('playgroundCopyJson');
 const closeJsonBtn = $<HTMLButtonElement>('playgroundCloseJson');
 
-let profiles: ConnectionProfile[] = [];
+let modes: ModeConfig[] = [];
 let clipBlob: Blob | null = null;
 let clipMimeType = '';
 let clipObjectUrl: string | null = null;
@@ -58,8 +58,8 @@ function setClip(blob: Blob, mimeType: string, label: string): void {
   lastRaw = null;
 }
 
-function selectedProfile(): ConnectionProfile | undefined {
-  return profiles.find((p) => p.id === profileSelect.value);
+function selectedMode(): ModeConfig | undefined {
+  return modes.find((m) => m.id === modeSelect.value);
 }
 
 // ── In-app recording ─────────────────────────────────────────────────────────
@@ -129,23 +129,23 @@ function handleFile(file: File): void {
   setClip(file, guessMimeType(file), file.name);
 }
 
-// ── Send to the chosen profile ───────────────────────────────────────────────
+// ── Send to the chosen mode ──────────────────────────────────────────────────
 async function send(): Promise<void> {
-  const profile = selectedProfile();
-  if (!profile) {
-    showError('Add a profile first, in the Profiles tab.');
+  const mode = selectedMode();
+  if (!mode) {
+    showError('Add a mode first, in the Modes tab.');
     return;
   }
   if (!clipBlob) return;
 
   clearError();
   sendBtn.disabled = true;
-  sendBtn.textContent = 'Transcribing…';
+  sendBtn.textContent = mode.cleanupModelId ? 'Transcribing & cleaning…' : 'Transcribing…';
   resultSection.hidden = true;
 
   try {
     const buffer = await clipBlob.arrayBuffer();
-    const result = await window.settingsAPI.playgroundTranscribe(buffer, clipMimeType, profile.id);
+    const result = await window.settingsAPI.playgroundTranscribe(buffer, clipMimeType, mode.id);
     renderResult(result);
   } catch (err) {
     showError((err as Error).message || 'Request failed.');
@@ -155,12 +155,18 @@ async function send(): Promise<void> {
   }
 }
 
-function renderResult(result: TranscribeResult): void {
+function renderResult(result: PlaygroundRunResult): void {
   lastRaw = result.raw;
   resultSection.hidden = false;
   resultStatus.textContent = `${result.status} ${result.statusText}`.trim();
   resultStatus.className = result.ok ? 'ok' : 'err';
-  resultMeta.textContent = `${result.endpoint}  ·  ${result.elapsedMs}ms`;
+  if (result.cleanup) {
+    const transcribeMs = Math.max(0, result.elapsedMs - result.cleanup.elapsedMs);
+    resultMeta.textContent =
+      `Transcribe ${transcribeMs}ms + Cleanup ${result.cleanup.elapsedMs}ms (${result.elapsedMs}ms total)`;
+  } else {
+    resultMeta.textContent = `${result.endpoint}  ·  ${result.elapsedMs}ms`;
+  }
   transcriptEl.value = result.ok
     ? result.text || '(empty transcript)'
     : typeof result.raw === 'string'
@@ -177,31 +183,24 @@ function formatRaw(raw: unknown): string {
   }
 }
 
-export function loadPlaygroundProfiles(s: Settings): void {
-  profiles = s.profiles ?? [];
+export function loadPlaygroundModes(s: Settings): void {
+  modes = s.modes ?? [];
   audioFormat = s.audioFormat ?? 'mp3';
   useBuiltInMicOnly = s.useBuiltInMicOnly ?? true;
-  const previous = profileSelect.value;
-  profileSelect.innerHTML = '';
+  const previous = modeSelect.value;
+  modeSelect.innerHTML = '';
 
-  for (const p of profiles) {
+  for (const m of modes) {
     const opt = document.createElement('option');
-    opt.value = p.id;
-    opt.textContent = p.name;
-    profileSelect.appendChild(opt);
+    opt.value = m.id;
+    opt.textContent = m.name;
+    modeSelect.appendChild(opt);
   }
 
-  const keep = profiles.some((p) => p.id === previous) ? previous : s.activeProfileId;
-  if (profiles.some((p) => p.id === keep)) profileSelect.value = keep;
+  const keep = modes.some((m) => m.id === previous) ? previous : s.activeModeId;
+  if (modes.some((m) => m.id === keep)) modeSelect.value = keep;
 }
 
-/**
- * MediaRecorder's WebM/Opus output has no duration in its header (it's a live
- * stream, not a finished file), so Chromium reports `duration: Infinity` until
- * something seeks through the whole blob. Force that scan once metadata loads,
- * then snap back to the start, so the player shows the real length up front
- * instead of only revealing it once playback has been clicked.
- */
 function fixDurationDisplay(): void {
   if (Number.isFinite(audioPreview.duration)) return;
   audioPreview.currentTime = 1e101;
