@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import koffi from 'koffi';
 import { Settings } from '@shared/types';
-import { applyTextReplacements } from '@shared/text-replacements';
+import { applyTextReplacementPhase } from '@shared/text-replacements';
 
 const execFileAsync = promisify(execFile);
 
@@ -19,13 +19,8 @@ export class Typer {
     if (!text) return;
     const { typingMode, copyToClipboard, textReplacementSets } = this.getSettings();
     if (options.applyReplacements !== false) {
-      for (const afterCleanup of [false, true]) {
-        for (const set of textReplacementSets) {
-          if (set.enabled && Boolean(set.afterCleanup) === afterCleanup) {
-            text = applyTextReplacements(text, set.replacements);
-          }
-        }
-      }
+      text = applyTextReplacementPhase(text, textReplacementSets, false);
+      text = applyTextReplacementPhase(text, textReplacementSets, true);
     }
     if (!text) return;
 

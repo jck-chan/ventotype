@@ -613,6 +613,7 @@
             <div class="toggle-row select-row">
               <label class="toggle-label" for="historyRetentionHours">Dictation history retention</label>
               <select id="historyRetentionHours" class="select">
+                <option value="0">Off</option>
                 <option value="8">8 hours</option>
                 <option value="24">24 hours</option>
                 <option value="168">7 days</option>
@@ -724,15 +725,14 @@
               </div>
             </div>
 
-            <div class="profile-panel empty-models-state" id="historyEmpty">
-              <p class="empty-models-copy">No dictation history yet.</p>
-            </div>
-
-            <div class="history-layout" id="historyLayout" hidden>
-              <div class="history-list" id="historyList" role="list"></div>
+            <div class="history-layout" id="historyLayout">
+              <div class="history-list-pane">
+                <div class="history-empty" id="historyEmpty">No dictation history yet.</div>
+                <div class="history-list" id="historyList" role="list" hidden></div>
+              </div>
               <div class="history-detail-pane">
                 <div class="history-detail-placeholder" id="historyDetailPlaceholder">
-                  Select a history item to inspect audio and transcript details.
+                  No history selected.
                 </div>
                 <div class="history-detail" id="historyDetail" hidden></div>
               </div>

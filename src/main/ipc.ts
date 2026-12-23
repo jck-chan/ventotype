@@ -11,10 +11,9 @@ import {
   resolveCleanupModel,
   resolveTranscriptionModel,
   Settings,
-  TextReplacementSet,
   TranscriptionModel
 } from '@shared/types';
-import { applyTextReplacements } from '@shared/text-replacements';
+import { applyTextReplacementPhase } from '@shared/text-replacements';
 import { PermissionId } from '@shared/permissions';
 import { SettingsStore } from './services/settings-store';
 import { HistoryStore } from './services/history-store';
@@ -217,23 +216,14 @@ export function registerIpcHandlers(
       const result = await transcriber.transcribe({ audio, mimeType }, transcriptionModel);
       if (!result.ok || !result.text) return result;
 
-      const applyPhase = (value: string, afterCleanup: boolean): string => {
-        for (const set of settings.textReplacementSets as TextReplacementSet[]) {
-          if (set.enabled && Boolean(set.afterCleanup) === afterCleanup) {
-            value = applyTextReplacements(value, set.replacements);
-          }
-        }
-        return value;
-      };
-
-      let text = applyPhase(result.text, false);
+      let text = applyTextReplacementPhase(result.text, settings.textReplacementSets, false);
       const cleanupModel = resolveCleanupModel(settings, mode);
       if (!cleanupModel || !text) {
-        return { ...result, text: text ? applyPhase(text, true) : text };
+        return { ...result, text: text ? applyTextReplacementPhase(text, settings.textReplacementSets, true) : text };
       }
 
       const cleanup = await transcriber.cleanText(text, cleanupModel);
-      const finalText = cleanup.ok ? applyPhase(cleanup.text, true) : text;
+      const finalText = cleanup.ok ? applyTextReplacementPhase(cleanup.text, settings.textReplacementSets, true) : text;
       return {
         ...result,
         text: finalText,

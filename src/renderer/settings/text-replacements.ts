@@ -48,29 +48,6 @@ function renderSets(): void {
     name.className = 'replacement-set-name';
     name.textContent = set.filename;
 
-    const afterCleanup = set.afterCleanup === true;
-    const stageBtn = document.createElement('button');
-    stageBtn.type = 'button';
-    stageBtn.className = afterCleanup ? 'replacement-set-stage after' : 'replacement-set-stage';
-    stageBtn.textContent = afterCleanup ? 'After cleanup' : 'Before cleanup';
-    stageBtn.title = afterCleanup
-      ? 'Runs after AI text cleanup (click to run before cleanup)'
-      : 'Runs after transcription, before AI text cleanup (click to run after cleanup)';
-    stageBtn.setAttribute('aria-pressed', String(afterCleanup));
-    stageBtn.addEventListener('click', () => {
-      const nextAfterCleanup = !afterCleanup;
-      queue(async () => {
-        const latest = await window.settingsAPI.refreshTextReplacementSets();
-        const updated = latest.textReplacementSets.map((item) =>
-          item.id === set.id ? { ...item, afterCleanup: nextAfterCleanup } : item);
-        const saved = await window.settingsAPI.set({
-          textReplacementSets: updated,
-          textReplacementSetsRevision: latest.textReplacementSetsRevision
-        });
-        loadTextReplacements(saved);
-      }, reportStatus);
-    });
-
     const label = document.createElement('label');
     label.className = 'toggle replacement-set-enabled';
     const toggle = document.createElement('input');
@@ -93,7 +70,7 @@ function renderSets(): void {
     const track = document.createElement('span');
     track.className = 'toggle-track';
     label.append(toggle, track);
-    row.append(grip, name, stageBtn, label);
+    row.append(grip, name, label);
     return row;
   }));
 }

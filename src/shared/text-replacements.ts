@@ -1,4 +1,4 @@
-import type { TextReplacement } from './types';
+import type { TextReplacement, TextReplacementSet } from './types';
 
 const MAX_RULES = 10_000;
 
@@ -15,13 +15,16 @@ export function validateTextReplacements(value: unknown): TextReplacement[] {
 
     // Keep settings and files written by earlier VentoType versions usable.
     if (typeof item.from === 'string' && typeof item.to === 'string') {
-      item = { original: item.from, replacement: item.to, isRegex: item.isRegex };
+      item = { original: item.from, replacement: item.to, isRegex: item.isRegex, afterCleanup: item.afterCleanup };
     }
     if (typeof item.original !== 'string' || typeof item.replacement !== 'string') {
       throw new Error(`Rule ${index + 1} needs original and replacement text.`);
     }
     if (item.isRegex !== undefined && typeof item.isRegex !== 'boolean') {
       throw new Error(`Rule ${index + 1} needs a boolean isRegex value.`);
+    }
+    if (item.afterCleanup !== undefined && typeof item.afterCleanup !== 'boolean') {
+      throw new Error(`Rule ${index + 1} needs a boolean afterCleanup value.`);
     }
     const original = item.isRegex ? item.original : item.original.trim();
     if (!original.trim() || original.length > 200 || item.replacement.length > 10_000) {
@@ -34,9 +37,10 @@ export function validateTextReplacements(value: unknown): TextReplacement[] {
         throw new Error(`Rule ${index + 1} has an invalid regular expression: ${(error as Error).message}`);
       }
     } else {
+      const phaseKey = item.afterCleanup === true ? 'after' : 'before';
       for (const variant of original.split(',').map((part: string) => part.trim())) {
         if (!variant) throw new Error(`Rule ${index + 1} has an empty comma-separated variant.`);
-        const key = variant.toLocaleLowerCase();
+        const key = `${phaseKey}:${variant.toLocaleLowerCase()}`;
         if (seenSources.has(key)) throw new Error(`Duplicate text to find: ${variant}`);
         seenSources.add(key);
       }
@@ -44,7 +48,8 @@ export function validateTextReplacements(value: unknown): TextReplacement[] {
     return {
       original,
       replacement: item.replacement,
-      ...(item.isRegex !== undefined && { isRegex: item.isRegex })
+      ...(item.isRegex !== undefined && { isRegex: item.isRegex }),
+      ...(item.afterCleanup !== undefined && { afterCleanup: item.afterCleanup })
     };
   });
 }
@@ -88,4 +93,20 @@ export function applyTextReplacements(text: string, replacements: TextReplacemen
     }
   }
   return applyPlainReplacements(text, plainRules);
+}
+
+/** Run all enabled sets' rules that belong to the requested phase (before or after AI cleanup). */
+export function applyTextReplacementPhase(
+  text: string,
+  sets: TextReplacementSet[],
+  afterCleanup: boolean
+): string {
+  for (const set of sets) {
+    if (!set.enabled) continue;
+    const phaseRules = set.replacements.filter((rule) => Boolean(rule.afterCleanup) === afterCleanup);
+    if (phaseRules.length > 0) {
+      text = applyTextReplacements(text, phaseRules);
+    }
+  }
+  return text;
 }

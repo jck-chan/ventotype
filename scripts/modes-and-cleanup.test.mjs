@@ -194,17 +194,12 @@ test('Transcriber.transcribe and cleanText resolve providers, apply <t>...</t> r
     textReplacementSets: [
       {
         id: '00000000-0000-4000-8000-000000000001',
-        filename: 'pre.json',
+        filename: 'mixed.json',
         enabled: true,
-        afterCleanup: false,
-        replacements: [{ original: 'world', replacement: 'VentoType' }]
-      },
-      {
-        id: '00000000-0000-4000-8000-000000000002',
-        filename: 'post.json',
-        enabled: true,
-        afterCleanup: true,
-        replacements: [{ original: 'Hello world.', replacement: 'Hello VentoType!' }]
+        replacements: [
+          { original: 'world', replacement: 'VentoType', afterCleanup: false },
+          { original: 'Hello world.', replacement: 'Hello VentoType!', afterCleanup: true }
+        ]
       }
     ]
   };
@@ -316,4 +311,37 @@ test('SettingsStore reconciles models and modes when providers or models are del
   assert.deepEqual(store.value.modes, []);
   assert.equal(store.value.activeModeId, '');
   assert.deepEqual(new SettingsStore().value.modes, []);
+});
+
+test('buildVercelTranscribeProviderOptions maps spacexai/* to xai and supports dotted namespaces', () => {
+  const load = loadModules({
+    './logger': { log: { info() {}, warn() {}, error() {} } },
+    '@ai-sdk/gateway': { createGateway: () => () => ({}) },
+    ai: { generateText: async () => ({ text: '', response: { body: {} } }), transcribe: async () => ({ text: '' }) }
+  });
+  const { buildVercelTranscribeProviderOptions } = load('src/main/services/transcriber.ts');
+
+  assert.deepEqual(
+    structuredClone(buildVercelTranscribeProviderOptions('spacexai/grok-stt', 'en', [
+      { key: 'keyterm', value: ['Claude'] }
+    ])),
+    { xai: { language: 'en', keyterm: ['Claude'] } }
+  );
+
+  assert.deepEqual(
+    structuredClone(buildVercelTranscribeProviderOptions('spacexai/grok-stt', '', [
+      { key: 'keyterm', value: ['Claude'] },
+      { key: 'gateway.only', value: ['xai'] }
+    ])),
+    { xai: { keyterm: ['Claude'] }, gateway: { only: ['xai'] } }
+  );
+
+  assert.deepEqual(
+    structuredClone(buildVercelTranscribeProviderOptions('openai/whisper-1', 'zh', [
+      { key: 'prompt', value: 'VentoType' }
+    ])),
+    { openai: { language: 'zh', prompt: 'VentoType' } }
+  );
+
+  assert.equal(buildVercelTranscribeProviderOptions('openai/whisper-1', '', []), undefined);
 });

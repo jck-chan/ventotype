@@ -9,22 +9,12 @@ import {
   resolveCleanupModel,
   resolveTranscriptionModel,
   Settings,
-  TextReplacementSet
 } from '@shared/types';
-import { applyTextReplacements } from '@shared/text-replacements';
+import { applyTextReplacementPhase } from '@shared/text-replacements';
 import { Transcriber } from './transcriber';
 import { Typer } from './typer';
 import { HistoryStore } from './history-store';
 import { log } from './logger';
-
-function runReplacementPhase(text: string, sets: TextReplacementSet[], afterCleanup: boolean): string {
-  for (const set of sets) {
-    if (set.enabled && Boolean(set.afterCleanup) === afterCleanup) {
-      text = applyTextReplacements(text, set.replacements);
-    }
-  }
-  return text;
-}
 
 type ControllerEvents = {
   stateChanged: (state: DictationState, message?: string) => void;
@@ -126,7 +116,7 @@ export class DictationController extends EventEmitter {
     let cleanupStage: HistoryChunkStage | null = null;
 
     const recordHistory = (status: 'completed' | 'failed', finalText: string, error?: string): void => {
-      if (!this.historyStore) return;
+      if (!this.historyStore || !this.historyStore.enabled) return;
       try {
         this.historyStore.save({
           createdAt,
@@ -184,7 +174,7 @@ export class DictationController extends EventEmitter {
         return;
       }
 
-      text = runReplacementPhase(text, settings.textReplacementSets, false);
+      text = applyTextReplacementPhase(text, settings.textReplacementSets, false);
       if (!text) {
         recordHistory('completed', '');
         this.setState('idle');
@@ -214,7 +204,7 @@ export class DictationController extends EventEmitter {
         }
       }
 
-      text = runReplacementPhase(text, settings.textReplacementSets, true);
+      text = applyTextReplacementPhase(text, settings.textReplacementSets, true);
       if (!text) {
         recordHistory('completed', '');
         this.setState('idle');

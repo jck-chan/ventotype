@@ -9,7 +9,6 @@ const historyCount = $('historyCount');
 const openFolderBtn = $<HTMLButtonElement>('historyOpenFolderBtn');
 const clearBtn = $<HTMLButtonElement>('historyClearBtn');
 const emptyEl = $('historyEmpty');
-const layoutEl = $('historyLayout');
 const listEl = $('historyList');
 const detailEl = $('historyDetail');
 const placeholderEl = $('historyDetailPlaceholder');
@@ -176,7 +175,7 @@ function renderList(): void {
 
   const hasItems = summaries.length > 0;
   emptyEl.hidden = hasItems;
-  layoutEl.hidden = !hasItems;
+  listEl.hidden = !hasItems;
   clearBtn.disabled = !summaries.some((s) => !s.pinned);
 
   listEl.textContent = '';
@@ -403,13 +402,30 @@ function renderDetail(entry: HistoryEntry, token: number): void {
 }
 
 function applySummaries(next: HistorySummary[]): void {
+  const prevSelected = selectedId ? summaries.find((s) => s.id === selectedId) : undefined;
   summaries = next;
-  if (selectedId && !summaries.some((s) => s.id === selectedId)) {
-    selectedId = summaries[0]?.id ?? null;
-  } else if (!selectedId && summaries.length > 0) {
-    selectedId = summaries[0].id;
+  let nextSelectedId = selectedId;
+  if (nextSelectedId && !summaries.some((s) => s.id === nextSelectedId)) {
+    nextSelectedId = summaries[0]?.id ?? null;
+  } else if (!nextSelectedId && summaries.length > 0) {
+    nextSelectedId = summaries[0].id;
   }
-  void selectEntry(selectedId);
+
+  const nextSelected = nextSelectedId ? summaries.find((s) => s.id === nextSelectedId) : undefined;
+  const sameEntryUnchanged =
+    nextSelectedId !== null &&
+    nextSelectedId === selectedId &&
+    prevSelected !== undefined &&
+    nextSelected !== undefined &&
+    prevSelected.pinned === nextSelected.pinned &&
+    prevSelected.expiresAt === nextSelected.expiresAt;
+
+  if (sameEntryUnchanged) {
+    renderList();
+    return;
+  }
+
+  void selectEntry(nextSelectedId);
 }
 
 export function initHistory(onStatus: StatusCallback): void {

@@ -31,13 +31,12 @@ export function validateTextReplacementSets(value: unknown): TextReplacementSet[
     ids.add(item.id);
     names.add(name);
     if (typeof item.enabled !== 'boolean') throw new Error(`${item.filename} needs an enabled state.`);
-    const afterCleanup = item.afterCleanup === true;
-    return { id: item.id, filename: item.filename, enabled: item.enabled, afterCleanup,
+    return { id: item.id, filename: item.filename, enabled: item.enabled,
       replacements: validateTextReplacements(item.replacements) };
   });
 }
 
-interface MetadataEntry { id: string; enabled: boolean; afterCleanup?: boolean }
+interface MetadataEntry { id: string; enabled: boolean }
 
 export function readTextReplacementSets(
   dir: string,
@@ -71,7 +70,7 @@ export function readTextReplacementSets(
         writeJsonAtomic(path, { id, replacements });
       }
       ids.add(id as string);
-      sets.push({ id: id as string, filename, enabled: true, afterCleanup: false, replacements });
+      sets.push({ id: id as string, filename, enabled: true, replacements });
     } catch (error) {
       if (typeof fileId === 'string' && UUID.test(fileId)) invalidIds.add(fileId);
       onError({ filename, message: (error as Error).message });
@@ -85,7 +84,6 @@ export function readTextReplacementSets(
     const set = indexed.get(entry.id);
     if (!set) continue;
     set.enabled = entry.enabled !== false;
-    set.afterCleanup = entry.afterCleanup === true;
     ordered.push(set);
     indexed.delete(entry.id);
   }
@@ -93,7 +91,7 @@ export function readTextReplacementSets(
   const validIds = new Set(ordered.map((set) => set.id));
   const retainedInvalid = entries.filter((entry) => invalidIds.has(entry.id) && !validIds.has(entry.id));
   const expectedOrder = [
-    ...ordered.map(({ id, enabled, afterCleanup }) => ({ id, enabled, afterCleanup: afterCleanup === true })),
+    ...ordered.map(({ id, enabled }) => ({ id, enabled })),
     ...retainedInvalid
   ];
   if (!metadata || JSON.stringify(entries) !== JSON.stringify(expectedOrder)) {
@@ -129,7 +127,7 @@ export function writeTextReplacementSets(dir: string, metadataPath: string, prev
   const invalidEntries = (Array.isArray(metadata?.order) ? metadata.order : [])
     .filter((entry) => !known.has(entry.id));
   writeJsonAtomic(metadataPath, { order: [
-    ...next.map(({ id, enabled, afterCleanup }) => ({ id, enabled, afterCleanup: afterCleanup === true })),
+    ...next.map(({ id, enabled }) => ({ id, enabled })),
     ...invalidEntries
   ] });
 }
@@ -145,7 +143,7 @@ export function createTextReplacementSet(dir: string, metadataPath: string): voi
     if (existing.includes(filename.toLocaleLowerCase())) continue;
     writeJsonAtomic(join(dir, filename), {
       id: randomUUID(),
-      replacements: [{ original: 'Hello world!', replacement: 'Hello world!', isRegex: false }]
+      replacements: [{ original: 'Hello world!', replacement: 'Hello world!', isRegex: false, afterCleanup: false }]
     });
     readTextReplacementSets(dir, metadataPath);
     return;

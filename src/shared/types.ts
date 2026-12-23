@@ -83,7 +83,7 @@ export interface AppSettings {
   typingMode: 'paste' | 'typing';
   /** Copy the final transcript after text entry, regardless of typing mode. */
   copyToClipboard: boolean;
-  /** Auto-delete dictation history after N hours, or null to keep forever. */
+  /** Auto-delete dictation history after N hours, 0 to disable saving, or null to keep forever. */
   historyRetentionHours: number | null;
 }
 
@@ -91,14 +91,14 @@ export interface TextReplacement {
   original: string;
   replacement: string;
   isRegex?: boolean;
+  /** When true, runs after AI text cleanup; when false/omitted, runs after transcription (before cleanup). */
+  afterCleanup?: boolean;
 }
 
 export interface TextReplacementSet {
   id: string;
   filename: string;
   enabled: boolean;
-  /** When true, runs after AI text cleanup; when false/omitted, runs after transcription (before cleanup). */
-  afterCleanup?: boolean;
   replacements: TextReplacement[];
 }
 

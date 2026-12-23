@@ -92,8 +92,11 @@ function makePreviewText(text: string): string {
 }
 
 function computeExpiresAt(createdAt: number, retentionHours: number | null): number | null {
-  if (retentionHours === null || !Number.isFinite(retentionHours) || retentionHours <= 0) {
+  if (retentionHours === null || !Number.isFinite(retentionHours) || retentionHours < 0) {
     return null;
+  }
+  if (retentionHours === 0) {
+    return createdAt;
   }
   return createdAt + Math.round(retentionHours * 60 * 60 * 1000);
 }
@@ -139,6 +142,10 @@ export class HistoryStore extends EventEmitter {
     return this.dir;
   }
 
+  get enabled(): boolean {
+    return this.getRetentionHours() !== 0;
+  }
+
   init(): void {
     if (this.initialized) return;
     this.initialized = true;
@@ -170,7 +177,8 @@ export class HistoryStore extends EventEmitter {
     return entry;
   }
 
-  save(input: SaveHistoryInput): HistoryEntry {
+  save(input: SaveHistoryInput): HistoryEntry | null {
+    if (!this.enabled) return null;
     this.ensureDirs();
     const id = input.id && SAFE_ID_RE.test(input.id) ? input.id : randomUUID();
     const createdAt = input.createdAt ?? Date.now();

@@ -184,7 +184,7 @@ export function appSettingsPatch(): Pick<
     typingMode: fields.typingMode.value as Settings['typingMode'],
     copyToClipboard: fields.copyToClipboard.checked,
     historyRetentionHours:
-      historyRetentionHours !== null && Number.isFinite(historyRetentionHours) && historyRetentionHours > 0
+      historyRetentionHours !== null && Number.isFinite(historyRetentionHours) && historyRetentionHours >= 0
         ? historyRetentionHours
         : null
   };
