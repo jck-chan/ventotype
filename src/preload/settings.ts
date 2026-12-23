@@ -44,5 +44,17 @@ contextBridge.exposeInMainWorld('settingsAPI', {
   requestPermission: (id: string) => ipcRenderer.invoke('permissions:request', id),
   openPermissionSettings: (id: string) => ipcRenderer.invoke('permissions:open-settings', id),
   playgroundTranscribe: (audio: ArrayBuffer, mimeType: string, modeId: string) =>
-    ipcRenderer.invoke('playground:transcribe', audio, mimeType, modeId)
+    ipcRenderer.invoke('playground:transcribe', audio, mimeType, modeId),
+  listHistory: () => ipcRenderer.invoke('history:list'),
+  getHistoryEntry: (id: string) => ipcRenderer.invoke('history:get', id),
+  readHistoryAudio: (id: string) => ipcRenderer.invoke('history:read-audio', id),
+  exportHistoryAudio: (id: string) => ipcRenderer.invoke('history:export-audio', id),
+  deleteHistoryEntry: (id: string) => ipcRenderer.invoke('history:delete', id),
+  clearHistory: (includePinned?: boolean) => ipcRenderer.invoke('history:clear-all', includePinned),
+  setHistoryPinned: (id: string, pinned: boolean) =>
+    ipcRenderer.invoke('history:set-pinned', id, pinned),
+  openHistoryFolder: () => ipcRenderer.invoke('history:open-folder'),
+  onHistoryChanged: (cb: (summaries: unknown) => void) => {
+    ipcRenderer.on('history:changed', (_e, summaries: unknown) => cb(summaries));
+  }
 });

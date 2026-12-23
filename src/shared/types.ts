@@ -83,6 +83,8 @@ export interface AppSettings {
   typingMode: 'paste' | 'typing';
   /** Copy the final transcript after text entry, regardless of typing mode. */
   copyToClipboard: boolean;
+  /** Auto-delete dictation history after N hours, or null to keep forever. */
+  historyRetentionHours: number | null;
 }
 
 export interface TextReplacement {
@@ -182,6 +184,7 @@ const BASE_SETTINGS: Settings = {
   warmUpOnRecord: false,
   typingMode: 'typing',
   copyToClipboard: false,
+  historyRetentionHours: 8,
   textReplacementSets: [],
   textReplacementSetErrors: [],
   textReplacementSetsRevision: '',
@@ -299,4 +302,67 @@ export interface TranscribeResult {
 /** Playground response when running a Mode (transcription + optional AI text cleanup). */
 export interface PlaygroundRunResult extends TranscribeResult {
   cleanup?: TranscribeResult;
+}
+
+export type HistoryStatus = 'completed' | 'failed';
+export type HistorySource = 'dictation' | 'playground';
+
+export interface HistoryAudio {
+  /** Internal filename in `data/history/audio/` (e.g. `<uuid>.mp3`). */
+  storedFileName: string;
+  /** Sanitized original basename for imported/dragged files. */
+  originalFileName?: string;
+  mimeType: string;
+  durationMs?: number;
+  sizeBytes: number;
+}
+
+export interface HistoryChunkStage {
+  startedAt: number;
+  endedAt: number;
+  text: string;
+  rawResponse: unknown;
+}
+
+export interface HistoryChunk {
+  id: string;
+  startMs: number;
+  endMs: number;
+  transcription: HistoryChunkStage | null;
+  cleanup: HistoryChunkStage | null;
+}
+
+/** Lightweight row stored in `data/history/index.json` for fast History tab rendering and TTL sweeps. */
+export interface HistorySummary {
+  id: string;
+  createdAt: number;
+  /** Epoch ms when auto-deletion runs, or null to never expire. */
+  expiresAt: number | null;
+  status: HistoryStatus;
+  source: HistorySource;
+  modeName: string;
+  previewText: string;
+  durationMs?: number;
+  hasAudio: boolean;
+  pinned?: boolean;
+}
+
+/** Full history record stored in `data/history/entries/<uuid>.json`. */
+export interface HistoryEntry {
+  id: string;
+  createdAt: number;
+  expiresAt: number | null;
+  status: HistoryStatus;
+  source: HistorySource;
+  pinned?: boolean;
+  modeId?: string;
+  modeName: string;
+  transcriptionModelId?: string;
+  transcriptionModelName: string;
+  cleanupModelId?: string;
+  cleanupModelName?: string;
+  audio: HistoryAudio | null;
+  chunks: HistoryChunk[];
+  finalText: string;
+  error?: string;
 }

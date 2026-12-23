@@ -68,29 +68,24 @@ function renderModeList(): void {
     grip.title = 'Drag to reorder';
     grip.innerHTML = GRIP_SVG;
 
-    const main = document.createElement('span');
-    main.className = 'mode-option-main';
-
     const name = document.createElement('span');
     name.className = 'profile-option-name';
     name.textContent = m.name;
-    main.append(name);
 
-    if (m.id === activeModeId) {
-      const badge = document.createElement('span');
-      badge.className = 'mode-using-badge';
-      badge.textContent = 'Using';
-      main.append(badge);
-    }
-
-    li.append(grip, main, rowAction(m, 'duplicate'), rowAction(m, 'rename'), rowAction(m, 'delete'));
+    li.append(grip, name, rowAction(m, 'duplicate'), rowAction(m, 'rename'), rowAction(m, 'delete'));
     modeDropdown.appendChild(li);
   }
 
   const active = getActiveMode();
   modeTriggerLabel.replaceChildren();
   if (active) {
-    modeTriggerLabel.textContent = active.name;
+    const name = document.createElement('span');
+    name.className = 'mode-trigger-name';
+    name.textContent = active.name;
+    const badge = document.createElement('span');
+    badge.className = 'mode-using-badge';
+    badge.textContent = 'Using';
+    modeTriggerLabel.append(name, badge);
   } else {
     const empty = document.createElement('span');
     empty.className = 'profile-modified';
@@ -154,9 +149,11 @@ function renderModelSelects(): void {
       ? active.cleanupModelId
       : '';
 
-  cleanupHint.textContent = cleanupModels.length === 0
+  const noCleanupModels = cleanupModels.length === 0;
+  cleanupHint.hidden = !noCleanupModels;
+  cleanupHint.textContent = noCleanupModels
     ? 'Add a Cleanup model in the Models tab to enable AI text cleanup.'
-    : 'Runs after transcription to polish text, fix punctuation, or remove hesitations.';
+    : '';
 }
 
 function openDropdown(): void {

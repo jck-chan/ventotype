@@ -11,6 +11,7 @@ const fields = {
   warmUpOnRecord: $<HTMLInputElement>('warmUpOnRecord'),
   typingMode: $<HTMLSelectElement>('typingMode'),
   copyToClipboard: $<HTMLInputElement>('copyToClipboard'),
+  historyRetentionHours: $<HTMLSelectElement>('historyRetentionHours'),
   openAtLogin: $<HTMLInputElement>('openAtLogin')
 };
 
@@ -163,13 +164,17 @@ export function loadAppSettings(s: Settings, openAtLogin: boolean): void {
   fields.warmUpOnRecord.checked = s.warmUpOnRecord ?? true;
   fields.typingMode.value = s.typingMode ?? 'typing';
   fields.copyToClipboard.checked = s.copyToClipboard ?? false;
+  fields.historyRetentionHours.value =
+    s.historyRetentionHours === null ? 'never' : String(s.historyRetentionHours ?? 8);
   fields.openAtLogin.checked = openAtLogin;
 }
 
 export function appSettingsPatch(): Pick<
   Settings,
-  'toggleShortcut' | 'cancelShortcut' | 'audioFormat' | 'useBuiltInMicOnly' | 'warmUpOnRecord' | 'typingMode' | 'copyToClipboard'
+  'toggleShortcut' | 'cancelShortcut' | 'audioFormat' | 'useBuiltInMicOnly' | 'warmUpOnRecord' | 'typingMode' | 'copyToClipboard' | 'historyRetentionHours'
 > {
+  const retentionRaw = fields.historyRetentionHours.value;
+  const historyRetentionHours = retentionRaw === 'never' ? null : Number(retentionRaw);
   return {
     toggleShortcut: fields.toggleShortcut.value.trim(),
     cancelShortcut: fields.cancelShortcut.value.trim(),
@@ -177,7 +182,11 @@ export function appSettingsPatch(): Pick<
     useBuiltInMicOnly: fields.useBuiltInMicOnly.checked,
     warmUpOnRecord: fields.warmUpOnRecord.checked,
     typingMode: fields.typingMode.value as Settings['typingMode'],
-    copyToClipboard: fields.copyToClipboard.checked
+    copyToClipboard: fields.copyToClipboard.checked,
+    historyRetentionHours:
+      historyRetentionHours !== null && Number.isFinite(historyRetentionHours) && historyRetentionHours > 0
+        ? historyRetentionHours
+        : null
   };
 }
 

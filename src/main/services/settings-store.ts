@@ -226,7 +226,7 @@ export class SettingsStore extends EventEmitter {
         prev.textReplacementSets, next.textReplacementSets);
     }
     if (['toggleShortcut', 'cancelShortcut', 'audioFormat', 'useBuiltInMicOnly',
-      'warmUpOnRecord', 'typingMode', 'copyToClipboard'].some((key) => key in patch)) this.saveAppSettings(next);
+      'warmUpOnRecord', 'typingMode', 'copyToClipboard', 'historyRetentionHours'].some((key) => key in patch)) this.saveAppSettings(next);
     if (patch.providers !== undefined) this.saveProviders(next);
     const modelsChanged =
       patch.providers !== undefined ||
@@ -458,7 +458,8 @@ export class SettingsStore extends EventEmitter {
       useBuiltInMicOnly: settings.useBuiltInMicOnly,
       warmUpOnRecord: settings.warmUpOnRecord,
       typingMode: settings.typingMode,
-      copyToClipboard: settings.copyToClipboard
+      copyToClipboard: settings.copyToClipboard,
+      historyRetentionHours: settings.historyRetentionHours
     });
     this.fsyncDirectoryBestEffort(this.storeDir);
   }

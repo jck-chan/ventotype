@@ -2,6 +2,8 @@ import '@fontsource-variable/source-serif-4';
 import {
   CleanupModel,
   DictationError,
+  HistoryEntry,
+  HistorySummary,
   ModeConfig,
   ModelKind,
   PlaygroundRunResult,
@@ -17,6 +19,7 @@ import {
   openAtLoginValue
 } from './app-settings';
 import { initInfoTips } from './info-tip';
+import { initHistory, loadHistory } from './history';
 import { initLastError } from './last-error';
 import { initModes, loadModes } from './modes';
 import {
@@ -67,6 +70,19 @@ declare global {
         mimeType: string,
         modeId: string
       ) => Promise<PlaygroundRunResult>;
+      listHistory: () => Promise<HistorySummary[]>;
+      getHistoryEntry: (id: string) => Promise<HistoryEntry | null>;
+      readHistoryAudio: (id: string) => Promise<{
+        data: Uint8Array;
+        mimeType: string;
+        suggestedFileName: string;
+      } | null>;
+      exportHistoryAudio: (id: string) => Promise<boolean>;
+      deleteHistoryEntry: (id: string) => Promise<boolean>;
+      clearHistory: (includePinned?: boolean) => Promise<number>;
+      setHistoryPinned: (id: string, pinned: boolean) => Promise<HistorySummary | null>;
+      openHistoryFolder: () => Promise<string>;
+      onHistoryChanged: (cb: (summaries: HistorySummary[]) => void) => void;
     };
   }
 }
@@ -128,6 +144,7 @@ async function load(): Promise<void> {
     loadAppSettings(s, openAtLogin);
     loadTextReplacements(s);
     loadPlaygroundModes(s);
+    await loadHistory();
     markClean();
   } catch (err) {
     showStatus('Failed to load settings.', 'err');
@@ -164,6 +181,7 @@ initInfoTips();
 initLastError();
 initPermissions();
 initPlayground();
+initHistory(showStatus);
 initAppSettings(markAppSettingsDirty);
 initTextReplacements(showStatus);
 

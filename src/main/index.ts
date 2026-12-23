@@ -1,8 +1,9 @@
-import { app, globalShortcut, type Tray } from 'electron';
+import { app, globalShortcut, powerMonitor, type Tray } from 'electron';
 import { IPC } from '@shared/ipc-channels';
 import { log } from './services/logger';
 import { requestPendingPermissions } from './services/permissions';
 import { SettingsStore } from './services/settings-store';
+import { HistoryStore } from './services/history-store';
 import { FnHook } from './services/fn-hook';
 import { ShortcutManager } from './services/shortcuts';
 import { Transcriber } from './services/transcriber';
@@ -23,9 +24,10 @@ if (!isPrimary) {
 
 // ── Boot ──────────────────────────────────────────────────────────────────────
 const store = new SettingsStore();
+const historyStore = new HistoryStore(() => store.value.historyRetentionHours);
 const transcriber = new Transcriber(() => store.value);
 const typer = new Typer(() => store.value);
-const controller = new DictationController(transcriber, typer, () => store.value);
+const controller = new DictationController(transcriber, typer, () => store.value, historyStore);
 const fnHook = new FnHook();
 const shortcuts = new ShortcutManager(
   {
@@ -57,8 +59,15 @@ app.whenReady().then(() => {
 
   menuBarTray = createMenuBarTray(() => settingsWindow.show());
 
+  // Initialize history store & retention sweep (startup, periodic timer, sleep resume).
+  historyStore.init();
+  powerMonitor.on('resume', () => historyStore.sweepExpired());
+  historyStore.on('change', (summaries) => {
+    settingsWindow.send(IPC.History.Changed, summaries);
+  });
+
   // Wire IPC.
-  registerIpcHandlers(store, controller, transcriber, shortcuts);
+  registerIpcHandlers(store, controller, transcriber, shortcuts, historyStore);
 
   // Wire controller events → overlay.
   controller.on('stateChanged', (state, message) => {
@@ -85,7 +94,12 @@ app.whenReady().then(() => {
 
   // Register shortcuts from settings, re-register on change.
   applyShortcuts();
-  store.on('change', applyShortcuts);
+  store.on('change', (next, prev) => {
+    applyShortcuts();
+    if (next.historyRetentionHours !== prev.historyRetentionHours) {
+      historyStore.applyRetentionChange(next.historyRetentionHours);
+    }
+  });
 
   // Pressing fn in a shortcut field is how it gets bound, so the Settings window
   // hears the same events the ShortcutManager does.
@@ -108,6 +122,7 @@ app.on('before-quit', (event) => {
 });
 
 app.on('will-quit', () => {
+  historyStore.stop();
   fnHook.stop();
   globalShortcut.unregisterAll();
   menuBarTray?.destroy();

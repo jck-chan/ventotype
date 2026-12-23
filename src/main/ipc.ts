@@ -1,4 +1,5 @@
 import { ipcMain, IpcMainInvokeEvent, shell, app, BrowserWindow, dialog } from 'electron';
+import { writeFileSync } from 'node:fs';
 import { IPC } from '@shared/ipc-channels';
 import {
   CleanupModel,
@@ -16,6 +17,7 @@ import {
 import { applyTextReplacements } from '@shared/text-replacements';
 import { PermissionId } from '@shared/permissions';
 import { SettingsStore } from './services/settings-store';
+import { HistoryStore } from './services/history-store';
 import { DictationController } from './services/dictation-controller';
 import { Transcriber } from './services/transcriber';
 import { ShortcutManager } from './services/shortcuts';
@@ -83,7 +85,8 @@ export function registerIpcHandlers(
   store: SettingsStore,
   controller: DictationController,
   transcriber: Transcriber,
-  shortcuts: ShortcutManager
+  shortcuts: ShortcutManager,
+  historyStore: HistoryStore
 ): void {
   // Settings
   ipcMain.handle(IPC.Settings.Get, () => store.value);
@@ -148,7 +151,7 @@ export function registerIpcHandlers(
   // Audio blob from overlay renderer after recording stops
   ipcMain.on(IPC.Dictation.AudioBlob, (_e, audio: ArrayBuffer, mimeType: string, durationMs: number) => {
     log.info(`[record] stopped  duration: ${(durationMs / 1000).toFixed(2)}s`);
-    controller.handleAudio(audio, mimeType).catch((err) => log.error('[ipc] handleAudio', err));
+    controller.handleAudio(audio, mimeType, durationMs).catch((err) => log.error('[ipc] handleAudio', err));
   });
 
   // Recording error from renderer
@@ -243,4 +246,34 @@ export function registerIpcHandlers(
       };
     }
   );
+
+  // History
+  ipcMain.handle(IPC.History.List, () => historyStore.list());
+  ipcMain.handle(IPC.History.Get, (_e: IpcMainInvokeEvent, id: string) => historyStore.get(id));
+  ipcMain.handle(IPC.History.ReadAudio, (_e: IpcMainInvokeEvent, id: string) => historyStore.readAudio(id));
+  ipcMain.handle(IPC.History.ExportAudio, async (event: IpcMainInvokeEvent, id: string) => {
+    const audio = historyStore.readAudio(id);
+    if (!audio) throw new Error('Audio file is no longer available.');
+    const win = BrowserWindow.fromWebContents(event.sender);
+    const result = win
+      ? await dialog.showSaveDialog(win, {
+          title: 'Export audio',
+          defaultPath: audio.suggestedFileName
+        })
+      : await dialog.showSaveDialog({
+          title: 'Export audio',
+          defaultPath: audio.suggestedFileName
+        });
+    if (result.canceled || !result.filePath) return false;
+    writeFileSync(result.filePath, Buffer.from(audio.data));
+    return true;
+  });
+  ipcMain.handle(IPC.History.Delete, (_e: IpcMainInvokeEvent, id: string) => historyStore.delete(id));
+  ipcMain.handle(IPC.History.ClearAll, (_e: IpcMainInvokeEvent, includePinned?: boolean) =>
+    historyStore.clearAll(Boolean(includePinned))
+  );
+  ipcMain.handle(IPC.History.SetPinned, (_e: IpcMainInvokeEvent, id: string, pinned: boolean) =>
+    historyStore.setPinned(id, pinned)
+  );
+  ipcMain.handle(IPC.History.OpenFolder, () => shell.openPath(historyStore.historyDir));
 }

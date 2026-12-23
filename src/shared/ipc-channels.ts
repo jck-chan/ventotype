@@ -52,5 +52,16 @@ export const IPC = {
   App: {
     GetLoginItem: 'app:get-login-item',
     SetLoginItem: 'app:set-login-item'
+  },
+  History: {
+    List: 'history:list',
+    Get: 'history:get',
+    ReadAudio: 'history:read-audio',
+    ExportAudio: 'history:export-audio',
+    Delete: 'history:delete',
+    ClearAll: 'history:clear-all',
+    SetPinned: 'history:set-pinned',
+    OpenFolder: 'history:open-folder',
+    Changed: 'history:changed'
   }
 } as const;

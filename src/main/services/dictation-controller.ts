@@ -1,8 +1,10 @@
 import { EventEmitter } from 'node:events';
+import { randomUUID } from 'node:crypto';
 import {
   activeMode,
   DictationError,
   DictationState,
+  HistoryChunkStage,
   RecordOptions,
   resolveCleanupModel,
   resolveTranscriptionModel,
@@ -12,6 +14,7 @@ import {
 import { applyTextReplacements } from '@shared/text-replacements';
 import { Transcriber } from './transcriber';
 import { Typer } from './typer';
+import { HistoryStore } from './history-store';
 import { log } from './logger';
 
 function runReplacementPhase(text: string, sets: TextReplacementSet[], afterCleanup: boolean): string {
@@ -40,7 +43,8 @@ export class DictationController extends EventEmitter {
   constructor(
     private readonly transcriber: Transcriber,
     private readonly typer: Typer,
-    private readonly getSettings: () => Settings
+    private readonly getSettings: () => Settings,
+    private readonly historyStore?: HistoryStore
   ) {
     super();
   }
@@ -92,7 +96,7 @@ export class DictationController extends EventEmitter {
     }
   }
 
-  async handleAudio(audio: ArrayBuffer, mimeType: string): Promise<void> {
+  async handleAudio(audio: ArrayBuffer, mimeType: string, durationMs?: number): Promise<void> {
     if (this.state !== 'recording') return;
     const settings = this.getSettings();
     const mode = activeMode(settings);
@@ -112,35 +116,112 @@ export class DictationController extends EventEmitter {
     this.setState('transcribing');
     const abort = new AbortController();
     this.transcribeAbort = abort;
+
+    const createdAt = Date.now();
+    const chunkId = randomUUID();
+    const audioDurationMs = typeof durationMs === 'number' && Number.isFinite(durationMs) && durationMs >= 0
+      ? Math.round(durationMs)
+      : undefined;
+    let transcriptionStage: HistoryChunkStage | null = null;
+    let cleanupStage: HistoryChunkStage | null = null;
+
+    const recordHistory = (status: 'completed' | 'failed', finalText: string, error?: string): void => {
+      if (!this.historyStore) return;
+      try {
+        this.historyStore.save({
+          createdAt,
+          status,
+          source: 'dictation',
+          modeId: mode.id,
+          modeName: mode.name,
+          transcriptionModelId: transcriptionModel.id,
+          transcriptionModelName: transcriptionModel.name,
+          ...(cleanupModel ? { cleanupModelId: cleanupModel.id, cleanupModelName: cleanupModel.name } : {}),
+          audio: {
+            buffer: audio,
+            mimeType,
+            ...(audioDurationMs !== undefined ? { durationMs: audioDurationMs } : {})
+          },
+          chunks: [
+            {
+              id: chunkId,
+              startMs: 0,
+              endMs: audioDurationMs ?? 0,
+              transcription: transcriptionStage,
+              cleanup: cleanupStage
+            }
+          ],
+          finalText,
+          ...(error ? { error } : {})
+        });
+      } catch (err) {
+        log.error('[history] failed to save dictation entry', err);
+      }
+    };
+
     try {
+      const transcriptionStartedAt = Date.now();
       const transcribed = await this.transcriber.transcribe(
         { audio, mimeType },
         transcriptionModel,
         { signal: abort.signal, throwOnError: true }
       );
+      const transcriptionEndedAt = Date.now();
       // A cancel that landed while the reply was on the wire: cancel() already
       // put us back to idle, so don't type what came back.
       if (abort.signal.aborted) return;
+      transcriptionStage = {
+        startedAt: transcriptionStartedAt,
+        endedAt: transcriptionEndedAt,
+        text: transcribed.text,
+        rawResponse: transcribed.raw
+      };
+
       let text = transcribed.text;
-      if (!text) { this.setState('idle'); return; }
+      if (!text) {
+        recordHistory('completed', '');
+        this.setState('idle');
+        return;
+      }
 
       text = runReplacementPhase(text, settings.textReplacementSets, false);
-      if (!text) { this.setState('idle'); return; }
+      if (!text) {
+        recordHistory('completed', '');
+        this.setState('idle');
+        return;
+      }
 
       if (cleanupModel) {
+        const cleanupStartedAt = Date.now();
         const cleaned = await this.transcriber.cleanText(
           text,
           cleanupModel,
           { signal: abort.signal, throwOnError: true }
         );
+        const cleanupEndedAt = Date.now();
         if (abort.signal.aborted) return;
+        cleanupStage = {
+          startedAt: cleanupStartedAt,
+          endedAt: cleanupEndedAt,
+          text: cleaned.text,
+          rawResponse: cleaned.raw
+        };
         text = cleaned.text;
-        if (!text) { this.setState('idle'); return; }
+        if (!text) {
+          recordHistory('completed', '');
+          this.setState('idle');
+          return;
+        }
       }
 
       text = runReplacementPhase(text, settings.textReplacementSets, true);
-      if (!text) { this.setState('idle'); return; }
+      if (!text) {
+        recordHistory('completed', '');
+        this.setState('idle');
+        return;
+      }
 
+      recordHistory('completed', text);
       this.setState('typing');
       await this.typer.type(text, { applyReplacements: false });
       this.setState('idle');
@@ -148,6 +229,7 @@ export class DictationController extends EventEmitter {
       if (abort.signal.aborted) return; // cancelled on purpose — not a failure to report
       const message = (err as Error).message || 'Dictation failed.';
       log.error('[dictation]', err);
+      recordHistory('failed', '', message);
       this.setState('error', message);
       setTimeout(() => {
         if (this.state === 'error') this.setState('idle');

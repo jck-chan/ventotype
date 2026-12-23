@@ -22,3 +22,7 @@ export const MODELS_FILE = 'models.json';
 export const MODES_FILE = 'modes.json';
 export const TEXT_REPLACEMENTS_DIR = 'text-replacements';
 export const TEXT_REPLACEMENTS_METADATA_FILE = 'text-replacements-metadata.json';
+export const HISTORY_DIR = 'history';
+export const HISTORY_INDEX_FILE = 'index.json';
+export const HISTORY_ENTRIES_DIR = 'entries';
+export const HISTORY_AUDIO_DIR = 'audio';

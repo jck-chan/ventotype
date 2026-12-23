@@ -1,5 +1,9 @@
 import { join } from 'node:path';
 import {
+  HISTORY_AUDIO_DIR,
+  HISTORY_DIR,
+  HISTORY_ENTRIES_DIR,
+  HISTORY_INDEX_FILE,
   MODES_FILE,
   MODELS_FILE,
   PROFILES_FILE,
@@ -27,7 +31,11 @@ export function userDataPaths(electronUserDataDir: string) {
     models: join(storeDir, MODELS_FILE),
     modes: join(storeDir, MODES_FILE),
     textReplacementsDir: join(storeDir, TEXT_REPLACEMENTS_DIR),
-    textReplacementsMetadata: join(storeDir, TEXT_REPLACEMENTS_METADATA_FILE)
+    textReplacementsMetadata: join(storeDir, TEXT_REPLACEMENTS_METADATA_FILE),
+    historyDir: join(storeDir, HISTORY_DIR),
+    historyIndex: join(storeDir, HISTORY_DIR, HISTORY_INDEX_FILE),
+    historyEntriesDir: join(storeDir, HISTORY_DIR, HISTORY_ENTRIES_DIR),
+    historyAudioDir: join(storeDir, HISTORY_DIR, HISTORY_AUDIO_DIR)
   };
 }
 
