@@ -55,14 +55,35 @@ function formatShortTime(ts: number): string {
     : date.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 }
 
-function formatDuration(ms?: number): string {
-  if (ms === undefined || !Number.isFinite(ms) || ms <= 0) return '';
-  if (ms < 1000) return `${Math.round(ms)} ms`;
-  const sec = ms / 1000;
-  if (sec < 60) return `${sec.toFixed(1)}s`;
-  const mins = Math.floor(sec / 60);
-  const rem = Math.round(sec % 60);
-  return `${mins}m ${rem}s`;
+const TIME_ICON_SVG =
+  '<svg class="history-time-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+  '<circle cx="12" cy="12" r="9"/>' +
+  '<path d="M12 7v5l3 2"/>' +
+  '</svg>';
+
+const COPY_ICON_SVG =
+  '<svg class="history-copy-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">' +
+  '<rect x="9" y="9" width="12" height="12" rx="2" stroke="currentColor" stroke-width="2"/>' +
+  '<path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>' +
+  '</svg>' +
+  '<svg class="history-copy-done hidden" width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">' +
+  '<path d="M5 13l4 4L19 7" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>' +
+  '</svg>';
+
+function formatSeconds(ms?: number): string {
+  if (ms === undefined || !Number.isFinite(ms) || ms < 0) return '';
+  const roundedUp = Math.ceil(ms) / 1000;
+  return `${roundedUp.toFixed(3)}s`;
+}
+
+function createTimeMetric(ms: number): HTMLElement {
+  const wrap = document.createElement('span');
+  wrap.className = 'history-time-metric';
+  wrap.innerHTML = TIME_ICON_SVG;
+  const val = document.createElement('span');
+  val.textContent = formatSeconds(ms);
+  wrap.append(val);
+  return wrap;
 }
 
 function formatBytes(bytes: number): string {
@@ -74,7 +95,7 @@ function formatBytes(bytes: number): string {
 function formatExpiry(entry: Pick<HistoryEntry, 'pinned' | 'expiresAt'>): string {
   if (entry.pinned) return 'Pinned (kept)';
   if (entry.expiresAt === null) return 'Never expires';
-  return `Deletes ${formatShortTime(entry.expiresAt)}`;
+  return `Expires ${formatShortTime(entry.expiresAt)}`;
 }
 
 function openJsonDialog(title: string, payload: unknown): void {
@@ -96,10 +117,40 @@ function createStageBlock(label: string, stage: HistoryChunkStage): HTMLElement 
   const head = document.createElement('div');
   head.className = 'history-stage-head';
 
+  const titleGroup = document.createElement('div');
+  titleGroup.className = 'history-stage-title-group';
+
   const title = document.createElement('span');
   title.className = 'history-stage-title';
+  title.textContent = label;
+
   const elapsed = Math.max(0, stage.endedAt - stage.startedAt);
-  title.textContent = `${label} · ${formatDuration(elapsed) || '0 ms'}`;
+  titleGroup.append(title, createTimeMetric(elapsed));
+
+  const actions = document.createElement('div');
+  actions.className = 'history-stage-actions';
+
+  const copyBtn = document.createElement('button');
+  copyBtn.type = 'button';
+  copyBtn.className = 'btn-secondary icon-btn small';
+  copyBtn.title = `Copy ${label.toLowerCase()}`;
+  copyBtn.setAttribute('aria-label', `Copy ${label.toLowerCase()}`);
+  copyBtn.innerHTML = COPY_ICON_SVG;
+  copyBtn.disabled = !stage.text;
+  let resetTimer: number | undefined;
+  copyBtn.addEventListener('click', () => {
+    void navigator.clipboard.writeText(stage.text).then(() => {
+      const copyIcon = copyBtn.querySelector('.history-copy-icon');
+      const doneIcon = copyBtn.querySelector('.history-copy-done');
+      copyIcon?.classList.add('hidden');
+      doneIcon?.classList.remove('hidden');
+      window.clearTimeout(resetTimer);
+      resetTimer = window.setTimeout(() => {
+        copyIcon?.classList.remove('hidden');
+        doneIcon?.classList.add('hidden');
+      }, 1500);
+    });
+  });
 
   const rawBtn = document.createElement('button');
   rawBtn.type = 'button';
@@ -107,7 +158,8 @@ function createStageBlock(label: string, stage: HistoryChunkStage): HTMLElement 
   rawBtn.textContent = 'View raw JSON';
   rawBtn.addEventListener('click', () => openJsonDialog(`${label} raw response`, stage.rawResponse));
 
-  head.append(title, rawBtn);
+  actions.append(copyBtn, rawBtn);
+  head.append(titleGroup, actions);
 
   const text = document.createElement('pre');
   text.className = 'history-text-box';
@@ -159,8 +211,12 @@ function renderList(): void {
 
     const meta = document.createElement('div');
     meta.className = 'history-item-meta';
-    const dur = formatDuration(item.durationMs);
-    meta.textContent = dur ? `${item.modeName} · ${dur}` : item.modeName;
+    const modeSpan = document.createElement('span');
+    modeSpan.textContent = item.modeName;
+    meta.append(modeSpan);
+    if (item.durationMs !== undefined && item.durationMs > 0) {
+      meta.append(createTimeMetric(item.durationMs));
+    }
 
     const preview = document.createElement('div');
     preview.className = 'history-item-preview';
@@ -220,7 +276,11 @@ function renderDetail(entry: HistoryEntry, token: number): void {
   const models = entry.cleanupModelName
     ? `${entry.transcriptionModelName} → ${entry.cleanupModelName}`
     : entry.transcriptionModelName;
-  sub.textContent = `${entry.modeName} · ${models} · ${formatExpiry(entry)}`;
+  for (const part of [entry.modeName, models, formatExpiry(entry)]) {
+    const chip = document.createElement('span');
+    chip.textContent = part;
+    sub.append(chip);
+  }
 
   metaWrap.append(title, sub);
 
@@ -268,14 +328,18 @@ function renderDetail(entry: HistoryEntry, token: number): void {
     const audioFoot = document.createElement('div');
     audioFoot.className = 'history-audio-foot';
 
-    const audioMeta = document.createElement('span');
+    const audioMeta = document.createElement('div');
     audioMeta.className = 'history-audio-meta';
-    const parts = [
-      entry.audio.originalFileName || entry.audio.storedFileName,
-      formatDuration(entry.audio.durationMs),
-      formatBytes(entry.audio.sizeBytes)
-    ].filter(Boolean);
-    audioMeta.textContent = parts.join(' · ');
+    const fileSpan = document.createElement('span');
+    fileSpan.className = 'history-audio-file';
+    fileSpan.textContent = entry.audio.originalFileName || entry.audio.storedFileName;
+    audioMeta.append(fileSpan);
+    if (entry.audio.durationMs !== undefined && entry.audio.durationMs > 0) {
+      audioMeta.append(createTimeMetric(entry.audio.durationMs));
+    }
+    const sizeSpan = document.createElement('span');
+    sizeSpan.textContent = formatBytes(entry.audio.sizeBytes);
+    audioMeta.append(sizeSpan);
 
     const exportBtn = document.createElement('button');
     exportBtn.type = 'button';
@@ -304,39 +368,7 @@ function renderDetail(entry: HistoryEntry, token: number): void {
     });
   }
 
-  // Final output
-  if (entry.finalText || entry.status === 'completed') {
-    const finalSection = document.createElement('div');
-    finalSection.className = 'history-section';
-
-    const finalHead = document.createElement('div');
-    finalHead.className = 'history-stage-head';
-
-    const finalTitle = document.createElement('span');
-    finalTitle.className = 'history-stage-title';
-    finalTitle.textContent = 'Final output';
-
-    const copyBtn = document.createElement('button');
-    copyBtn.type = 'button';
-    copyBtn.className = 'btn-secondary history-mini-btn';
-    copyBtn.textContent = 'Copy';
-    copyBtn.disabled = !entry.finalText;
-    copyBtn.addEventListener('click', async () => {
-      await navigator.clipboard.writeText(entry.finalText);
-      notify('Copied to clipboard.', 'ok');
-    });
-
-    finalHead.append(finalTitle, copyBtn);
-
-    const finalBox = document.createElement('pre');
-    finalBox.className = 'history-text-box';
-    finalBox.textContent = entry.finalText || '(Empty transcript)';
-
-    finalSection.append(finalHead, finalBox);
-    detailEl.append(finalSection);
-  }
-
-  // Pipeline chunks
+  // Pipeline stages (Transcription + optional AI text cleanup)
   if (entry.chunks.length > 0) {
     const chunksWrap = document.createElement('div');
     chunksWrap.className = 'history-chunks';
@@ -345,7 +377,15 @@ function renderDetail(entry: HistoryEntry, token: number): void {
       if (entry.chunks.length > 1) {
         const chunkLabel = document.createElement('div');
         chunkLabel.className = 'history-chunk-label';
-        chunkLabel.textContent = `Chunk ${index + 1} (${formatDuration(chunk.startMs) || '0s'} – ${formatDuration(chunk.endMs) || '0s'})`;
+        const labelText = document.createElement('span');
+        labelText.textContent = `Chunk ${index + 1}`;
+        const rangeText = document.createElement('span');
+        rangeText.className = 'history-time-metric';
+        rangeText.innerHTML = TIME_ICON_SVG;
+        const rangeVal = document.createElement('span');
+        rangeVal.textContent = `${formatSeconds(chunk.startMs)} – ${formatSeconds(chunk.endMs)}`;
+        rangeText.append(rangeVal);
+        chunkLabel.append(labelText, rangeText);
         chunksWrap.append(chunkLabel);
       }
       if (chunk.transcription) {
