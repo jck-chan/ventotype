@@ -43,8 +43,7 @@ function buildRow(state: PermissionState): HTMLElement {
   // user is sent to the settings pane, which is the only thing that still works.
   if (state.canPrompt) {
     actions.append(actionButton('Grant', () => window.settingsAPI.requestPermission(state.id)));
-  }
-  if (state.needsSettings) {
+  } else if (state.needsSettings) {
     actions.append(
       actionButton('Open Settings', () => window.settingsAPI.openPermissionSettings(state.id))
     );
