@@ -57,19 +57,32 @@ html, body {
 .logo {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 6px;
+}
+
+.logo-icon {
+  width: 46px;
+  height: 46px;
+  flex-shrink: 0;
+  transform: translateY(2px);
+}
+
+.logo-text {
+  display: flex;
+  flex-direction: column;
 }
 
 .logo-name {
   font-family: 'Source Serif 4 Variable', ui-serif, Georgia, serif;
-  font-size: 24px;
+  font-size: 22px;
   font-weight: 500;
+  line-height: 1.15;
   letter-spacing: -0.005em;
   color: var(--text);
 }
 
 .logo-tagline {
-  margin-top: 4px;
+  margin-top: 2px;
   font-size: 12px;
   color: var(--text-muted);
   letter-spacing: 0.01em;
@@ -1343,6 +1356,13 @@ dialog.json-dialog::backdrop { background: rgba(0,0,0,0.5); }
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+#historyEmpty {
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 36px 20px;
 }
 
 .history-layout {

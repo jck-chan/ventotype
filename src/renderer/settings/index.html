@@ -13,9 +13,50 @@
 
       <header class="header">
         <div class="logo">
-          <span class="logo-name">VentoType</span>
+          <svg
+            class="logo-icon"
+            xmlns="http://www.w3.org/2000/svg"
+            viewBox="0 0 256 256"
+            width="46"
+            height="46"
+            aria-hidden="true"
+          >
+            <defs>
+              <linearGradient id="headerTrayBlue" x1="0.8" y1="0.1" x2="0.2" y2="0.9">
+                <stop offset="0%" stop-color="#38bdf8" />
+                <stop offset="100%" stop-color="#0284c7" />
+              </linearGradient>
+              <mask id="headerFeatherMask">
+                <rect width="256" height="256" fill="white" />
+                <path
+                  d="M 60 176 C 92 138, 134 98, 186 52"
+                  fill="none"
+                  stroke="black"
+                  stroke-width="12"
+                  stroke-linecap="round"
+                />
+              </mask>
+            </defs>
+            <g transform="translate(128 128) scale(0.9) translate(-128 -128)">
+              <path
+                mask="url(#headerFeatherMask)"
+                fill="url(#headerTrayBlue)"
+                d="M 222 22 C 176 24, 126 50, 90 90 C 64 118, 46 150, 36 184 L 30 204 L 50 198 C 86 186, 120 168, 148 144 L 128 140 L 158 132 C 178 112, 194 88, 206 62 L 186 60 L 212 50 C 218 38, 221 29, 222 22 Z"
+              />
+              <path
+                d="M 34 228 C 94 226, 154 222, 224 224"
+                fill="none"
+                stroke="url(#headerTrayBlue)"
+                stroke-width="16"
+                stroke-linecap="round"
+              />
+            </g>
+          </svg>
+          <div class="logo-text">
+            <span class="logo-name">VentoType</span>
+            <p class="logo-tagline">Speak at the speed of thought.</p>
+          </div>
         </div>
-        <p class="logo-tagline">Speak at the speed of thought.</p>
       </header>
 
       <nav class="tab-list" role="tablist" aria-label="Settings sections">
@@ -684,7 +725,7 @@
             </div>
 
             <div class="profile-panel empty-models-state" id="historyEmpty">
-              <p class="empty-models-copy">No dictation history yet. Completed and failed dictations appear here.</p>
+              <p class="empty-models-copy">No dictation history yet.</p>
             </div>
 
             <div class="history-layout" id="historyLayout" hidden>
