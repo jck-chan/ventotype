@@ -16,6 +16,7 @@ import {
   loadAppSettings,
   openAtLoginValue
 } from './app-settings';
+import { initInfoTips } from './info-tip';
 import { initLastError } from './last-error';
 import { initModes, loadModes } from './modes';
 import {
@@ -159,6 +160,7 @@ async function save(): Promise<void> {
 }
 
 initTabs();
+initInfoTips();
 initLastError();
 initPermissions();
 initPlayground();

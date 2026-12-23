@@ -553,7 +553,7 @@ textarea:focus {
   gap: 12px;
 }
 
-.profile-replacements-title {
+.label-with-info {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -568,6 +568,7 @@ textarea:focus {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
   width: 18px;
   height: 18px;
   padding: 0;
@@ -903,19 +904,6 @@ select.select option { background: var(--bg); color: var(--text); }
   font-size: 12.5px;
   font-weight: 500;
   color: var(--text-label);
-}
-
-.toggle-copy {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  min-width: 0;
-}
-
-.toggle-hint {
-  color: var(--text-subtle);
-  font-size: 11px;
-  line-height: 1.4;
 }
 
 .toggle {
