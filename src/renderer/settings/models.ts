@@ -301,7 +301,7 @@ function loadSelectedModelToForm(): void {
   modelFields.prompt.value = m.prompt ?? '';
   modelFields.customArgs.value =
     m.customArgs && Object.keys(m.customArgs).length > 0
-      ? JSON.stringify(m.customArgs, null, 4)
+      ? JSON.stringify(m.customArgs, null, 2)
       : '';
   checkCustomArgsJson();
   if (kind === 'transcribe') {
@@ -325,12 +325,12 @@ function loadSelectedModelToForm(): void {
 const JSON_INDENT = '    ';
 
 const CUSTOM_ARGS_PLACEHOLDER: Record<EndpointType, string> = {
-  'vercel-transcribe': '{\n    "providerOptions": {\n        "fishAudio": { "keyterms": ["Claude", "Codex"] }\n    }\n}',
-  'vercel-chat': '{\n    "temperature": 0,\n    "providerOptions": {}\n}',
-  'vercel-tool': '{\n    "temperature": 0,\n    "providerOptions": {}\n}',
-  'openai-chat': '{\n    "temperature": 0,\n    "provider": { "order": ["groq"] }\n}',
-  'openai-tool': '{\n    "temperature": 0,\n    "provider": { "order": ["groq"] }\n}',
-  'openai-transcribe': '{\n    "keyterms": ["Claude", "Codex"],\n    "temperature": 0\n}'
+  'vercel-transcribe': '{\n  "providerOptions": {\n    "fishAudio": { "keyterms": ["Claude", "Codex"] }\n  }\n}',
+  'vercel-chat': '{\n  "temperature": 0,\n  "providerOptions": {}\n}',
+  'vercel-tool': '{\n  "temperature": 0,\n  "providerOptions": {}\n}',
+  'openai-chat': '{\n  "temperature": 0,\n  "provider": { "order": ["groq"] }\n}',
+  'openai-tool': '{\n  "temperature": 0,\n  "provider": { "order": ["groq"] }\n}',
+  'openai-transcribe': '{\n  "keyterms": ["Claude", "Codex"],\n  "temperature": 0\n}'
 };
 
 function parseCustomArgsText(raw: string): { ok: true; value: JsonObject | undefined } | { ok: false; message: string } {
@@ -373,7 +373,7 @@ function formatCustomArgsJson(): void {
     modelFields.customArgs.focus();
     return;
   }
-  const formatted = JSON.stringify(result.value ?? {}, null, 4);
+  const formatted = JSON.stringify(result.value ?? {}, null, 2);
   if (modelFields.customArgs.value !== formatted) {
     modelFields.customArgs.value = formatted;
     markDirtyExternal();
