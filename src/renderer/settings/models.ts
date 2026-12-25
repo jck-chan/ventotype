@@ -2,6 +2,7 @@ import {
   CleanupModel,
   DEFAULT_CLEANUP_MODEL,
   DEFAULT_CLEANUP_PROMPT,
+  DEFAULT_CLEANUP_TOOL_PROMPT,
   DEFAULT_PROVIDER,
   DEFAULT_TRANSCRIBE_MODEL,
   DEFAULT_TRANSCRIPTION_PROMPT,
@@ -97,7 +98,9 @@ const ENDPOINT_OPTIONS: Record<ModelKind, readonly { value: EndpointType; label:
   ],
   text: [
     { value: 'openai-chat', label: 'OpenAI Chat Completions' },
-    { value: 'vercel-chat', label: 'Vercel AI Chat Completions' }
+    { value: 'openai-tool', label: 'OpenAI Tool Calling' },
+    { value: 'vercel-chat', label: 'Vercel AI Chat Completions' },
+    { value: 'vercel-tool', label: 'Vercel AI Tool Calling' }
   ]
 };
 
@@ -189,6 +192,10 @@ function getSelectedProvider(): ProviderConfig | undefined {
 
 function isChatEndpoint(type: string): boolean {
   return type === 'openai-chat' || type === 'vercel-chat';
+}
+
+function isToolEndpoint(type: string): boolean {
+  return type === 'openai-tool' || type === 'vercel-tool';
 }
 
 function renderSubtabs(): void {
@@ -317,7 +324,9 @@ function loadSelectedModelToForm(): void {
 const CUSTOM_ARGS_PLACEHOLDER: Record<EndpointType, string> = {
   'vercel-transcribe': '{\n  "providerOptions": {\n    "fishAudio": { "keyterms": ["Claude", "Codex"] }\n  }\n}',
   'vercel-chat': '{\n  "temperature": 0,\n  "providerOptions": {}\n}',
+  'vercel-tool': '{\n  "temperature": 0,\n  "providerOptions": {}\n}',
   'openai-chat': '{\n  "temperature": 0,\n  "provider": { "order": ["groq"] }\n}',
+  'openai-tool': '{\n  "temperature": 0,\n  "provider": { "order": ["groq"] }\n}',
   'openai-transcribe': '{\n  "keyterms": ["Claude", "Codex"],\n  "temperature": 0\n}'
 };
 
@@ -441,9 +450,11 @@ function syncGuidance(): void {
         : 'gemini-2.5-flash';
 
   if (isText) {
-    modelFields.prompt.placeholder = DEFAULT_CLEANUP_PROMPT;
-    promptHint.textContent =
-      'Sent with the transcribed text in the user message. Leave empty to use the built-in prompt (<type>...</type>).';
+    const isTool = isToolEndpoint(modelFields.endpointType.value);
+    modelFields.prompt.placeholder = isTool ? DEFAULT_CLEANUP_TOOL_PROMPT : DEFAULT_CLEANUP_PROMPT;
+    promptHint.textContent = isTool
+      ? 'Sent with the transcribed text in the user message. Leave empty to use the built-in prompt (calls type_text tool).'
+      : 'Sent with the transcribed text in the user message. Leave empty to use the built-in prompt (<type>...</type>).';
   } else if (isChat) {
     modelFields.prompt.placeholder = DEFAULT_TRANSCRIPTION_PROMPT;
     promptHint.textContent =
@@ -455,7 +466,11 @@ function syncGuidance(): void {
 function effectivePrompt(): string {
   const typed = modelFields.prompt.value.trim();
   if (typed) return typed;
-  if (activeModelKind() === 'text') return DEFAULT_CLEANUP_PROMPT;
+  if (activeModelKind() === 'text') {
+    return isToolEndpoint(modelFields.endpointType.value)
+      ? DEFAULT_CLEANUP_TOOL_PROMPT
+      : DEFAULT_CLEANUP_PROMPT;
+  }
   return isChatEndpoint(modelFields.endpointType.value) ? DEFAULT_TRANSCRIPTION_PROMPT : '';
 }
 

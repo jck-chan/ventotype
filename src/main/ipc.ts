@@ -189,7 +189,7 @@ export function registerIpcHandlers(
   ipcMain.handle(
     IPC.Api.ListModels,
     async (_e: IpcMainInvokeEvent, baseURL: string, apiKey: string, type: EndpointType) => {
-      if (type === 'vercel-transcribe' || type === 'vercel-chat') {
+      if (type === 'vercel-transcribe' || type === 'vercel-chat' || type === 'vercel-tool') {
         return listVercelModels(baseURL, type);
       }
       if (type === 'openai-transcribe' && isOpenRouterBaseURL(baseURL)) {

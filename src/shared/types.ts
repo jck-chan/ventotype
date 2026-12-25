@@ -1,7 +1,7 @@
 /** How a transcription or text-cleanup request is encoded for a given provider. */
 export type TranscribeEndpointType = 'openai-transcribe' | 'openai-chat' | 'vercel-transcribe' | 'vercel-chat';
-export type TextEndpointType = 'openai-chat' | 'vercel-chat';
-export type EndpointType = TranscribeEndpointType;
+export type TextEndpointType = 'openai-chat' | 'openai-tool' | 'vercel-chat' | 'vercel-tool';
+export type EndpointType = TranscribeEndpointType | TextEndpointType;
 
 export type ModelKind = 'transcribe' | 'text';
 
@@ -217,8 +217,10 @@ export const DEFAULT_MODELS: Record<EndpointType, string> = {
   'openai-transcribe':     'whisper-1',
   // No default model — any multimodal / chat model will do, so leave the pick to the user.
   'openai-chat':           '',
+  'openai-tool':           '',
   'vercel-transcribe':     'openai/whisper-1',
-  'vercel-chat':           ''
+  'vercel-chat':           '',
+  'vercel-tool':           ''
 };
 
 /** Used by chat-based transcription models that leave the prompt field empty. */
@@ -246,6 +248,17 @@ Language varieties:
 
 Must preserve the original language mixing & meaning carefully.
 Wrap the result in a pair of <type> </type> tags.`;
+
+/** Used by tool-calling text cleanup models that leave the prompt field empty. */
+export const DEFAULT_CLEANUP_TOOL_PROMPT =
+`Clean up the text and remove hesitations.
+Optionally reformat (line breaks, listing, context-specific format). But avoid m-dash.
+
+Language varieties:
+* (None)
+
+Must preserve the original language mixing & meaning carefully.
+Call the type_text tool with the final cleaned text.`;
 
 export interface RecordOptions {
   audioFormat: AppSettings['audioFormat'];

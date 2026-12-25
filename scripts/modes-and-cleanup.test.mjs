@@ -232,7 +232,7 @@ test('Transcriber.transcribe and cleanText resolve providers, apply <t>...</t> r
   assert.equal(requests[1].headers.Authorization, 'Bearer secret-key');
   const cleanupBody = JSON.parse(requests[1].body);
   assert.equal(cleanupBody.reasoning_effort, 'low');
-  assert.equal(cleanupBody.messages[0].content, 'Do the following task.');
+  assert.equal(cleanupBody.messages[0].content, 'You are a transcription cleanup agent.');
   assert.equal(
     cleanupBody.messages[1].content,
     `${DEFAULT_CLEANUP_PROMPT}\n\n<text>\num hello uh VentoType\n</text>`
@@ -243,7 +243,7 @@ test('Transcriber.transcribe and cleanText resolve providers, apply <t>...</t> r
   const defaultBody = JSON.parse(requests[2].body);
   assert.equal('reasoning_effort' in defaultBody, false);
 
-  // Chat transcription uses "Do the following task." as system prompt and puts the instruction + audio in the user message.
+  // Chat transcription uses "You are an audio transcription agent." as system prompt and puts the instruction + audio in the user message.
   const chatTranscribe = await transcriber.transcribe(
     { audio: new Uint8Array([1, 2, 3]).buffer, mimeType: 'audio/mp3' },
     {
@@ -259,7 +259,7 @@ test('Transcriber.transcribe and cleanText resolve providers, apply <t>...</t> r
   const chatTranscribeBody = JSON.parse(requests[3].body);
   assert.equal(chatTranscribeBody.temperature, 0);
   assert.deepEqual(chatTranscribeBody.provider, { order: ['groq'] });
-  assert.equal(chatTranscribeBody.messages[0].content, 'Do the following task.');
+  assert.equal(chatTranscribeBody.messages[0].content, 'You are an audio transcription agent.');
   assert.equal(chatTranscribeBody.messages[1].content[0].text, 'Transcribe cleanly in <t>...</t>.');
 });
 
@@ -352,5 +352,119 @@ test('buildVercelTranscribeOptions passes customArgs through directly and merges
   assert.deepEqual(
     structuredClone(buildVercelTranscribeOptions('openai/whisper-1', '', undefined)),
     {}
+  );
+});
+
+test('Transcriber.cleanText supports openai-tool and vercel-tool with type_text tool calling', async () => {
+  const fetchRequests = [];
+  const vercelCalls = [];
+
+  const load = loadModules({
+    './logger': { log: { info() {}, warn() {}, error() {} } },
+    '@ai-sdk/gateway': { createGateway: () => (modelId) => ({ provider: 'vercel', modelId }) },
+    ai: {
+      jsonSchema: (schema) => ({ jsonSchema: schema }),
+      tool: (def) => ({ ...def, __isTool: true }),
+      transcribe: async () => ({ text: '' }),
+      generateText: async (opts) => {
+        vercelCalls.push(opts);
+        return {
+          text: '',
+          toolCalls: [
+            {
+              toolCallId: 'call_vercel_1',
+              toolName: 'type_text',
+              input: { text: 'Cleaned via Vercel tool.' }
+            }
+          ],
+          response: { body: { id: 'resp_vercel' } }
+        };
+      }
+    }
+  }, {
+    fetch: async (url, init) => {
+      fetchRequests.push({ url, headers: init.headers, body: JSON.parse(init.body) });
+      return Response.json({
+        choices: [
+          {
+            message: {
+              content: null,
+              tool_calls: [
+                {
+                  id: 'call_openai_1',
+                  type: 'function',
+                  function: {
+                    name: 'type_text',
+                    arguments: JSON.stringify({ text: 'Cleaned via OpenAI tool.' })
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      });
+    }
+  });
+
+  const { DEFAULT_CLEANUP_TOOL_PROMPT, defaultSettingsFor } = load('src/shared/types.ts');
+  const { Transcriber, TYPE_TEXT_TOOL_NAME } = load('src/main/services/transcriber.ts');
+
+  const openaiProvider = { id: 'p-oa', name: 'OpenAI', baseURL: 'https://api.openai.com/v1', apiKey: 'sk-oa' };
+  const vercelProvider = { id: 'p-vc', name: 'Vercel', baseURL: 'https://ai-gateway.vercel.sh/v4/ai', apiKey: 'vck-1' };
+  const openaiToolModel = {
+    id: 'm-oa-tool',
+    name: 'OpenAI Tool Cleaner',
+    type: 'openai-tool',
+    providerId: 'p-oa',
+    model: 'gpt-5-mini',
+    reasoningEffort: 'low',
+    prompt: '',
+    regexReplacements: []
+  };
+  const vercelToolModel = {
+    id: 'm-vc-tool',
+    name: 'Vercel Tool Cleaner',
+    type: 'vercel-tool',
+    providerId: 'p-vc',
+    model: 'openai/gpt-5-mini',
+    reasoningEffort: 'minimal',
+    prompt: '',
+    regexReplacements: []
+  };
+
+  const settings = {
+    ...defaultSettingsFor('darwin'),
+    providers: [openaiProvider, vercelProvider],
+    cleanupModels: [openaiToolModel, vercelToolModel]
+  };
+  const transcriber = new Transcriber(() => settings);
+
+  // OpenAI tool calling
+  const oaRes = await transcriber.cleanText('um hello world', openaiToolModel);
+  assert.equal(oaRes.ok, true);
+  assert.equal(oaRes.text, 'Cleaned via OpenAI tool.');
+  assert.equal(fetchRequests.length, 1);
+  assert.equal(fetchRequests[0].body.tools[0].function.name, TYPE_TEXT_TOOL_NAME);
+  assert.deepEqual(fetchRequests[0].body.tool_choice, {
+    type: 'function',
+    function: { name: TYPE_TEXT_TOOL_NAME }
+  });
+  assert.equal(fetchRequests[0].body.reasoning_effort, 'low');
+  assert.equal(
+    fetchRequests[0].body.messages[1].content,
+    `${DEFAULT_CLEANUP_TOOL_PROMPT}\n\n<text>\num hello world\n</text>`
+  );
+
+  // Vercel AI SDK tool calling
+  const vcRes = await transcriber.cleanText('uh test vercel', vercelToolModel);
+  assert.equal(vcRes.ok, true);
+  assert.equal(vcRes.text, 'Cleaned via Vercel tool.');
+  assert.equal(vercelCalls.length, 1);
+  assert.deepEqual(structuredClone(vercelCalls[0].toolChoice), { type: 'tool', toolName: TYPE_TEXT_TOOL_NAME });
+  assert.equal(vercelCalls[0].reasoning, 'minimal');
+  assert.equal(Boolean(vercelCalls[0].tools[TYPE_TEXT_TOOL_NAME]), true);
+  assert.equal(
+    vercelCalls[0].messages[0].content,
+    `${DEFAULT_CLEANUP_TOOL_PROMPT}\n\n<text>\nuh test vercel\n</text>`
   );
 });

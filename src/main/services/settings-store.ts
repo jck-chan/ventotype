@@ -19,6 +19,7 @@ import {
   ProvidersData,
   ReasoningEffort,
   Settings,
+  TextEndpointType,
   TranscriptionModel
 } from '@shared/types';
 import { readJsonFile, writeJsonAtomic } from '../user-data/json-io';
@@ -100,8 +101,15 @@ function sanitizeTranscriptionModel(model: TranscriptionModel): TranscriptionMod
   };
 }
 
+const VALID_TEXT_ENDPOINTS = new Set<TextEndpointType>([
+  'openai-chat',
+  'openai-tool',
+  'vercel-chat',
+  'vercel-tool'
+]);
+
 function sanitizeCleanupModel(model: CleanupModel): CleanupModel {
-  const type = model.type === 'vercel-chat' ? 'vercel-chat' : 'openai-chat';
+  const type: TextEndpointType = VALID_TEXT_ENDPOINTS.has(model.type) ? model.type : 'openai-chat';
   const reasoningEffort: ReasoningEffort =
     model.reasoningEffort && VALID_REASONING_EFFORTS.has(model.reasoningEffort)
       ? model.reasoningEffort

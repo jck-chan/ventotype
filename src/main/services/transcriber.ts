@@ -2,6 +2,7 @@ import {
   activeMode,
   CleanupModel,
   DEFAULT_CLEANUP_PROMPT,
+  DEFAULT_CLEANUP_TOOL_PROMPT,
   DEFAULT_MODELS,
   DEFAULT_TRANSCRIPTION_PROMPT,
   EndpointType,
@@ -17,7 +18,7 @@ import {
 import { applyModelReplacements } from '@shared/model-replacements';
 import { log } from './logger';
 import { createGateway } from '@ai-sdk/gateway';
-import { generateText, transcribe as transcribeAudio } from 'ai';
+import { generateText, jsonSchema, tool, transcribe as transcribeAudio } from 'ai';
 
 export interface TranscribeInput {
   audio: ArrayBuffer;
@@ -28,12 +29,34 @@ export interface TranscribeInput {
 const API_LABEL: Record<EndpointType, { tag: string; name: string }> = {
   'openai-transcribe': { tag: 'whisper', name: 'Whisper API' },
   'openai-chat':       { tag: 'chat', name: 'Chat API' },
+  'openai-tool':       { tag: 'tool', name: 'OpenAI tool calling' },
   'vercel-transcribe': { tag: 'vercel-stt', name: 'Vercel transcription' },
-  'vercel-chat':       { tag: 'vercel-chat', name: 'Vercel chat completions' }
+  'vercel-chat':       { tag: 'vercel-chat', name: 'Vercel chat completions' },
+  'vercel-tool':       { tag: 'vercel-tool', name: 'Vercel tool calling' }
+};
+
+export const TYPE_TEXT_TOOL_NAME = 'type_text';
+
+const TYPE_TEXT_TOOL_DESCRIPTION = 'Output the final cleaned text to type for the user.';
+
+const TYPE_TEXT_TOOL_PARAMETERS = {
+  type: 'object' as const,
+  properties: {
+    text: {
+      type: 'string' as const,
+      description: 'The final cleaned text to type.'
+    }
+  },
+  required: ['text'],
+  additionalProperties: false
 };
 
 function isChatType(type: EndpointType): boolean {
   return type === 'openai-chat' || type === 'vercel-chat';
+}
+
+function isToolType(type: EndpointType): boolean {
+  return type === 'openai-tool' || type === 'vercel-tool';
 }
 
 export class Transcriber {
@@ -130,7 +153,11 @@ export class Transcriber {
     }
 
     if (response.ok && parseError && options.throwOnError) throw parseError;
-    const rawText = response.ok ? chatText(raw as TranscriptionPayload) : '';
+    const rawText = response.ok
+      ? isToolType(model.type)
+        ? toolCallText(raw as TranscriptionPayload)
+        : chatText(raw as TranscriptionPayload)
+      : '';
     const text = response.ok
       ? applyModelReplacements(rawText, model.regexReplacements).trim()
       : '';
@@ -190,7 +217,7 @@ export class Transcriber {
         ...(modelConfig.customArgs ?? {}),
         model,
         messages: [
-          { role: 'system', content: TASK_SYSTEM_PROMPT },
+          { role: 'system', content: TRANSCRIPTION_SYSTEM_PROMPT },
           {
             role: 'user',
             content: [
@@ -233,25 +260,52 @@ export class Transcriber {
     const userMessage = cleanupUserMessage(modelConfig, inputText);
     const reasoningEffort = modelConfig.reasoningEffort || undefined;
 
-    if (modelConfig.type === 'vercel-chat') {
+    const useTool = isToolType(modelConfig.type);
+
+    if (modelConfig.type === 'vercel-chat' || modelConfig.type === 'vercel-tool') {
       const gateway = createGateway({ apiKey: provider.apiKey, baseURL: base });
       const endpoint = `${base}/language-model`;
       const t0 = Date.now();
       log.info(
         `[cleanup] → ${endpoint}  model: ${model}` +
-        `${reasoningEffort ? `  |  reasoning: ${reasoningEffort}` : ''}  |  input: ${inputText.length} chars`
+        `${reasoningEffort ? `  |  reasoning: ${reasoningEffort}` : ''}` +
+        `${useTool ? `  |  tool: ${TYPE_TEXT_TOOL_NAME}` : ''}  |  input: ${inputText.length} chars`
       );
       try {
         const result = await generateText({
+          ...(useTool ? { toolChoice: { type: 'tool', toolName: TYPE_TEXT_TOOL_NAME } } : {}),
           ...(modelConfig.customArgs ?? {}),
           model: gateway(model),
-          instructions: TASK_SYSTEM_PROMPT,
+          instructions: CLEANUP_SYSTEM_PROMPT,
           messages: [{ role: 'user', content: userMessage }],
+          ...(useTool
+            ? {
+                tools: {
+                  [TYPE_TEXT_TOOL_NAME]: tool({
+                    description: TYPE_TEXT_TOOL_DESCRIPTION,
+                    inputSchema: jsonSchema<{ text: string }>(TYPE_TEXT_TOOL_PARAMETERS)
+                  })
+                }
+              }
+            : {}),
           ...(reasoningEffort ? { reasoning: reasoningEffort } : {}),
           abortSignal: signal
         } as Parameters<typeof generateText>[0]);
+        const toolCalls = useTool
+          ? (result.toolCalls ?? []).map((tc) => ({
+              id: tc.toolCallId,
+              type: 'function' as const,
+              function: {
+                name: tc.toolName,
+                arguments: JSON.stringify(tc.input ?? {})
+              }
+            }))
+          : undefined;
         return {
-          response: Response.json({ choices: [{ message: { content: result.text } }], gatewayResponse: result.response.body }),
+          response: Response.json({
+            choices: [{ message: { content: result.text || (useTool ? null : ''), ...(toolCalls ? { tool_calls: toolCalls } : {}) } }],
+            gatewayResponse: result.response.body
+          }),
           elapsed: Date.now() - t0,
           endpoint
         };
@@ -270,7 +324,8 @@ export class Transcriber {
     const endpoint = `${base}/chat/completions`;
     log.info(
       `[cleanup] → ${endpoint}  model: ${model}` +
-      `${reasoningEffort ? `  |  reasoning: ${reasoningEffort}` : ''}  |  input: ${inputText.length} chars`
+      `${reasoningEffort ? `  |  reasoning: ${reasoningEffort}` : ''}` +
+      `${useTool ? `  |  tool: ${TYPE_TEXT_TOOL_NAME}` : ''}  |  input: ${inputText.length} chars`
     );
 
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
@@ -281,13 +336,28 @@ export class Transcriber {
       method: 'POST',
       headers,
       body: JSON.stringify({
+        ...(useTool ? { tool_choice: { type: 'function', function: { name: TYPE_TEXT_TOOL_NAME } } } : {}),
         ...(modelConfig.customArgs ?? {}),
         model,
         ...(reasoningEffort ? { reasoning_effort: reasoningEffort } : {}),
         messages: [
-          { role: 'system', content: TASK_SYSTEM_PROMPT },
+          { role: 'system', content: CLEANUP_SYSTEM_PROMPT },
           { role: 'user', content: userMessage }
-        ]
+        ],
+        ...(useTool
+          ? {
+              tools: [
+                {
+                  type: 'function',
+                  function: {
+                    name: TYPE_TEXT_TOOL_NAME,
+                    description: TYPE_TEXT_TOOL_DESCRIPTION,
+                    parameters: TYPE_TEXT_TOOL_PARAMETERS
+                  }
+                }
+              ]
+            }
+          : {})
       }),
       signal
     });
@@ -317,7 +387,7 @@ export class Transcriber {
         const result = await generateText({
           ...(modelConfig.customArgs ?? {}),
           model: gateway(model),
-          instructions: TASK_SYSTEM_PROMPT,
+          instructions: TRANSCRIPTION_SYSTEM_PROMPT,
           messages: [{
             role: 'user',
             content: [
@@ -398,10 +468,22 @@ export function buildVercelTranscribeOptions(
   return options;
 }
 
-/** Response shapes of both routes — `text` for transcriptions, `choices` for chat. */
+/** Response shapes of both routes — `text` for transcriptions, `choices` for chat and tool calls. */
+interface ToolCallPayload {
+  function?: {
+    name?: string;
+    arguments?: string | Record<string, unknown>;
+  };
+}
+
 interface TranscriptionPayload {
   text?: string;
-  choices?: { message?: { content?: string | ({ text?: string } | string)[] } }[];
+  choices?: {
+    message?: {
+      content?: string | ({ text?: string } | string)[] | null;
+      tool_calls?: ToolCallPayload[];
+    };
+  }[];
 }
 
 /**
@@ -421,6 +503,30 @@ function isEmptyCompletionError(status: number, body: string): boolean {
   } catch {
     return false;
   }
+}
+
+/** Pulls the `type_text` tool call argument out of a tool-calling response, falling back to chat content if no tool was called. */
+function toolCallText(payload: TranscriptionPayload): string {
+  const calls = payload.choices?.[0]?.message?.tool_calls;
+  if (Array.isArray(calls)) {
+    const matched: string[] = [];
+    for (const call of calls) {
+      if (call?.function?.name !== TYPE_TEXT_TOOL_NAME) continue;
+      const rawArgs = call.function.arguments;
+      if (typeof rawArgs === 'string') {
+        try {
+          const parsed = JSON.parse(rawArgs) as { text?: unknown };
+          if (typeof parsed?.text === 'string') matched.push(parsed.text);
+        } catch {
+          // Ignore malformed tool arguments.
+        }
+      } else if (rawArgs && typeof rawArgs === 'object' && typeof rawArgs.text === 'string') {
+        matched.push(rawArgs.text);
+      }
+    }
+    if (matched.length > 0) return matched.join('\n').trim();
+  }
+  return chatText(payload);
 }
 
 /** Pulls the assistant's reply out of a Chat Completions response. */
@@ -448,11 +554,13 @@ function transcriptionPrompt(model: TranscriptionModel): string {
     : prompt;
 }
 
-const TASK_SYSTEM_PROMPT = 'Do the following task.';
+const TRANSCRIPTION_SYSTEM_PROMPT = 'You are an audio transcription agent.';
+const CLEANUP_SYSTEM_PROMPT = 'You are a transcription cleanup agent.';
 
 /** User message for AI text cleanup models: combines the instruction with the transcribed text. */
 function cleanupUserMessage(model: CleanupModel, inputText: string): string {
-  const instruction = model.prompt?.trim() || DEFAULT_CLEANUP_PROMPT;
+  const defaultPrompt = isToolType(model.type) ? DEFAULT_CLEANUP_TOOL_PROMPT : DEFAULT_CLEANUP_PROMPT;
+  const instruction = model.prompt?.trim() || defaultPrompt;
   return `${instruction}\n\n<text>\n${inputText}\n</text>`;
 }
 

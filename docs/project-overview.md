@@ -53,7 +53,7 @@ Dictation uses a three-level structure persisted in `data/modes.json`, `data/mod
 - **Providers** (`providers.json`) store reusable `baseURL` + `apiKey` credentials shared across models (edited in the separate **Providers** island on the right side of the Models tab).
 - **Models** (`models.json`) are stored in two top-level arrays:
   - **`transcriptionModels`** — references a `providerId` and sends audio to an endpoint (`openai-transcribe`, `openai-chat`, `vercel-transcribe`, or `vercel-chat`) with Model ID, optional language, prompt, and ordered regex replacements.
-  - **`cleanupModels`** — references a `providerId` and sends the transcribed text to a chat endpoint (`openai-chat` or `vercel-chat`) with Model ID, optional reasoning effort (`none`, `minimal`, `low`, `medium`, `high`, `xhigh`, or omitted when default), prompt (defaults to `DEFAULT_CLEANUP_PROMPT`, wrapping output in `<type> </type>` tags), and ordered regex replacements (pre-populated with `^[\s\S]*?<type>` → `""` and `</type>[\s\S]*$` → `""`).
+  - **`cleanupModels`** — references a `providerId` and sends the transcribed text to a chat or tool-calling endpoint (`openai-chat`, `openai-tool`, `vercel-chat`, or `vercel-tool`) with Model ID, optional reasoning effort (`none`, `minimal`, `low`, `medium`, `high`, `xhigh`, or omitted when default), prompt (defaults to `DEFAULT_CLEANUP_PROMPT` for chat endpoints or `DEFAULT_CLEANUP_TOOL_PROMPT` for tool-calling endpoints), and ordered regex replacements (pre-populated with `^[\s\S]*?<type>` → `""` and `</type>[\s\S]*$` → `""`). Tool-calling endpoints (`openai-tool`, `vercel-tool`) provide a `type_text` tool (`{ text: string }`) and extract the cleaned result directly from its tool call arguments.
 - **Modes** (`modes.json`) pair a required **Transcription model** with an optional **AI text cleanup model**, and determine what active dictation and Playground run.
 
 Each model's `type` decides how the request is sent; the base URL chooses the provider.
@@ -61,9 +61,11 @@ Each model's `type` decides how the request is sent; the base URL chooses the pr
 | Type | Endpoint | Request | Notes |
 | --- | --- | --- | --- |
 | `openai-transcribe` | `/audio/transcriptions` | multipart form-data | OpenAI, OpenRouter, OASR, and other compatible servers |
-| `openai-chat` | `/chat/completions` | JSON, base64 `input_audio` content part | Multimodal chat models |
+| `openai-chat` | `/chat/completions` | JSON, base64 `input_audio` content part | Multimodal chat models / text cleanup |
+| `openai-tool` | `/chat/completions` | JSON with `type_text` tool & forced `tool_choice` | AI text cleanup via OpenAI tool calling |
 | `vercel-transcribe` | `/v4/ai/transcription-model` | Vercel AI SDK | Whisper and other Vercel transcription models |
 | `vercel-chat` | `/v4/ai/language-model` | Vercel AI SDK | Chat-completion-style connection; dictation sends audio with its user message |
+| `vercel-tool` | `/v4/ai/language-model` | Vercel AI SDK `generateText` with `type_text` tool | AI text cleanup via Vercel AI SDK tool calling |
 
 The Vercel types use `https://ai-gateway.vercel.sh/v4/ai` as their base URL and a Vercel AI Gateway key. Vercel's OpenAI-compatible `/v1` surface does not support the audio requests used here. The app uses `ai` and `@ai-sdk/gateway` for these profiles; the existing OpenAI-compatible types keep their current transport. Model refresh reads the public `/v1/models` catalog without sending the profile key and filters Vercel's `type` field to transcription or language models. Select a language model that accepts audio for dictation through the chat-completions-style connection.
 
