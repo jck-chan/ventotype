@@ -21,10 +21,7 @@ export type JsonValue =
   | JsonValue[]
   | { [key: string]: JsonValue };
 
-export interface TranscribeCustomArg {
-  key: string;
-  value: JsonValue;
-}
+export type JsonObject = { [key: string]: JsonValue };
 
 /** A reusable API connection (base URL + API key) shared across models. */
 export interface ProviderConfig {
@@ -44,8 +41,8 @@ export interface TranscriptionModel {
   language: string;
   /** Chat types only: instruction sent with the audio in the user message (empty falls back to `DEFAULT_TRANSCRIPTION_PROMPT`). */
   prompt?: string;
-  /** Transcribe types only: custom key-value arguments appended to the transcription request. */
-  customArgs?: TranscribeCustomArg[];
+  /** Optional JSON object merged into the request body / SDK options (or multipart FormData fields). */
+  customArgs?: JsonObject;
   /** Applied in order to this model's output right after it returns. */
   regexReplacements?: ModelRegexReplacement[];
 }
@@ -61,6 +58,8 @@ export interface CleanupModel {
   reasoningEffort?: ReasoningEffort;
   /** Instruction sent with the transcribed text in the user message (empty falls back to `DEFAULT_CLEANUP_PROMPT`). */
   prompt?: string;
+  /** Optional JSON object merged into the request body / SDK options. */
+  customArgs?: JsonObject;
   /** Applied in order to this model's output right after it returns. */
   regexReplacements?: ModelRegexReplacement[];
 }
@@ -149,7 +148,6 @@ export const DEFAULT_TRANSCRIBE_MODEL: TranscriptionModel = {
   providerId: DEFAULT_PROVIDER.id,
   model: 'whisper-1',
   language: '',
-  customArgs: [],
   regexReplacements: []
 };
 

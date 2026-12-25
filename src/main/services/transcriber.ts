@@ -5,6 +5,7 @@ import {
   DEFAULT_MODELS,
   DEFAULT_TRANSCRIPTION_PROMPT,
   EndpointType,
+  JsonObject,
   JsonValue,
   ProviderConfig,
   resolveProvider,
@@ -186,6 +187,7 @@ export class Transcriber {
     if (chat) {
       headers['Content-Type'] = 'application/json';
       body = JSON.stringify({
+        ...(modelConfig.customArgs ?? {}),
         model,
         messages: [
           { role: 'system', content: TASK_SYSTEM_PROMPT },
@@ -204,12 +206,7 @@ export class Transcriber {
       form.append('model', model);
       if (language) form.append('language', language);
       form.append('response_format', 'json');
-      for (const arg of modelConfig.customArgs ?? []) {
-        const key = arg.key.trim();
-        if (key) {
-          form.append(key, typeof arg.value === 'string' ? arg.value : JSON.stringify(arg.value));
-        }
-      }
+      appendFormCustomArgs(form, modelConfig.customArgs);
       body = form;
     }
 
@@ -246,12 +243,13 @@ export class Transcriber {
       );
       try {
         const result = await generateText({
+          ...(modelConfig.customArgs ?? {}),
           model: gateway(model),
           instructions: TASK_SYSTEM_PROMPT,
           messages: [{ role: 'user', content: userMessage }],
           ...(reasoningEffort ? { reasoning: reasoningEffort } : {}),
           abortSignal: signal
-        });
+        } as Parameters<typeof generateText>[0]);
         return {
           response: Response.json({ choices: [{ message: { content: result.text } }], gatewayResponse: result.response.body }),
           elapsed: Date.now() - t0,
@@ -283,6 +281,7 @@ export class Transcriber {
       method: 'POST',
       headers,
       body: JSON.stringify({
+        ...(modelConfig.customArgs ?? {}),
         model,
         ...(reasoningEffort ? { reasoning_effort: reasoningEffort } : {}),
         messages: [
@@ -316,6 +315,7 @@ export class Transcriber {
     try {
       if (chat) {
         const result = await generateText({
+          ...(modelConfig.customArgs ?? {}),
           model: gateway(model),
           instructions: TASK_SYSTEM_PROMPT,
           messages: [{
@@ -326,7 +326,7 @@ export class Transcriber {
             ]
           }],
           abortSignal: signal
-        });
+        } as Parameters<typeof generateText>[0]);
         return {
           response: Response.json({ choices: [{ message: { content: result.text } }], gatewayResponse: result.response.body }),
           elapsed: Date.now() - t0,
@@ -334,22 +334,13 @@ export class Transcriber {
         };
       }
 
-      const language = modelConfig.language?.trim();
-      const providerPrefix = model.includes('/') ? model.split('/')[0] : '';
-      const providerArgs: Record<string, JsonValue> = {};
-      if (providerPrefix === 'openai' && language) providerArgs.language = language;
-      for (const arg of modelConfig.customArgs ?? []) {
-        const key = arg.key.trim();
-        if (key) providerArgs[key] = arg.value;
-      }
+      const extra = buildVercelTranscribeOptions(model, modelConfig.language, modelConfig.customArgs);
       const result = await transcribeAudio({
+        ...extra,
         model: gateway.transcriptionModel(model),
         audio,
-        ...(providerPrefix && Object.keys(providerArgs).length > 0 ? {
-          providerOptions: { [providerPrefix]: providerArgs }
-        } : {}),
         abortSignal: signal
-      });
+      } as Parameters<typeof transcribeAudio>[0]);
       return {
         response: Response.json({ text: result.text, language: result.language, durationInSeconds: result.durationInSeconds }),
         elapsed: Date.now() - t0,
@@ -366,6 +357,45 @@ export class Transcriber {
       };
     }
   }
+}
+
+function isJsonObject(value: unknown): value is JsonObject {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+/** Appends a JSON object of custom arguments to a multipart FormData payload (arrays as repeated fields). */
+export function appendFormCustomArgs(form: FormData, customArgs?: JsonObject): void {
+  for (const [rawKey, value] of Object.entries(customArgs ?? {})) {
+    const key = rawKey.trim();
+    if (!key || key === 'file') continue;
+    if (Array.isArray(value)) {
+      for (const item of value) {
+        form.append(key, typeof item === 'string' ? item : JSON.stringify(item));
+      }
+    } else {
+      form.append(key, typeof value === 'string' ? value : JSON.stringify(value));
+    }
+  }
+}
+
+/** Builds top-level extra options for Vercel AI SDK `transcribe()`, preserving `openai.language` when set. */
+export function buildVercelTranscribeOptions(
+  model: string,
+  language?: string,
+  customArgs?: JsonObject
+): JsonObject {
+  const options: JsonObject = customArgs ? { ...customArgs } : {};
+  const trimmedLanguage = language?.trim();
+  const providerPrefix = model.includes('/') ? model.split('/')[0] : '';
+  if (providerPrefix === 'openai' && trimmedLanguage) {
+    const existingPO = isJsonObject(options.providerOptions) ? options.providerOptions : {};
+    const existingOpenAI = isJsonObject(existingPO.openai) ? existingPO.openai : {};
+    options.providerOptions = {
+      ...existingPO,
+      openai: { language: trimmedLanguage, ...existingOpenAI }
+    };
+  }
+  return options;
 }
 
 /** Response shapes of both routes — `text` for transcriptions, `choices` for chat. */

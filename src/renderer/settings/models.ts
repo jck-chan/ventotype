@@ -6,14 +6,13 @@ import {
   DEFAULT_TRANSCRIBE_MODEL,
   DEFAULT_TRANSCRIPTION_PROMPT,
   EndpointType,
-  JsonValue,
+  JsonObject,
   ModelKind,
   ModelRegexReplacement,
   ProviderConfig,
   ReasoningEffort,
   Settings,
   TextEndpointType,
-  TranscribeCustomArg,
   TranscribeEndpointType,
   TranscriptionModel
 } from '@shared/types';
@@ -37,7 +36,8 @@ const modelFields = {
   model: $<HTMLInputElement>('model'),
   language: $<HTMLInputElement>('language'),
   reasoningEffort: $<HTMLSelectElement>('reasoningEffort'),
-  prompt: $<HTMLTextAreaElement>('prompt')
+  prompt: $<HTMLTextAreaElement>('prompt'),
+  customArgs: $<HTMLTextAreaElement>('customArgs')
 };
 
 const emptyModelsState = $('emptyModelsState');
@@ -48,9 +48,7 @@ const languageField = $('languageField');
 const reasoningEffortField = $('reasoningEffortField');
 const promptField = $('promptField');
 const promptHint = $('promptHint');
-const customArgsField = $('customArgsField');
-const customArgsList = $<HTMLDivElement>('customArgsList');
-const addCustomArgBtn = $<HTMLButtonElement>('addCustomArg');
+const customArgsError = $('customArgsError');
 const copyPromptBtn = $<HTMLButtonElement>('copyPrompt');
 const copyIcon = $('copy-icon');
 const copyDoneIcon = $('copy-done');
@@ -137,7 +135,7 @@ function readFormSnapshot(): string {
       model: modelFields.model.value.trim(),
       language: modelFields.language.value.trim(),
       prompt: modelFields.prompt.value.trim(),
-      customArgs: readRawCustomArgRows(),
+      customArgs: modelFields.customArgs.value.trim(),
       regexReplacements: readModelReplacementRows()
     });
   }
@@ -147,6 +145,7 @@ function readFormSnapshot(): string {
     model: modelFields.model.value.trim(),
     reasoningEffort: modelFields.reasoningEffort.value,
     prompt: modelFields.prompt.value.trim(),
+    customArgs: modelFields.customArgs.value.trim(),
     regexReplacements: readModelReplacementRows()
   });
 }
@@ -256,7 +255,7 @@ function syncFormToSelectedModel(): void {
     t.model = modelFields.model.value.trim();
     t.language = modelFields.language.value.trim();
     t.prompt = modelFields.prompt.value.trim();
-    t.customArgs = readCustomArgRows();
+    t.customArgs = readCustomArgsJson();
     t.regexReplacements = readModelReplacementRows();
   } else {
     const c = m as CleanupModel;
@@ -265,6 +264,7 @@ function syncFormToSelectedModel(): void {
     c.model = modelFields.model.value.trim();
     c.reasoningEffort = modelFields.reasoningEffort.value as ReasoningEffort;
     c.prompt = modelFields.prompt.value.trim();
+    c.customArgs = readCustomArgsJson();
     c.regexReplacements = readModelReplacementRows();
   }
 }
@@ -291,18 +291,20 @@ function loadSelectedModelToForm(): void {
   renderProviderSelect(m.providerId);
   modelFields.model.value = m.model;
   modelFields.prompt.value = m.prompt ?? '';
-  customArgsList.replaceChildren();
+  modelFields.customArgs.value =
+    m.customArgs && Object.keys(m.customArgs).length > 0
+      ? JSON.stringify(m.customArgs, null, 2)
+      : '';
+  checkCustomArgsJson();
   if (kind === 'transcribe') {
     const t = m as TranscriptionModel;
     modelFields.language.value = t.language ?? '';
     modelFields.reasoningEffort.value = '';
-    for (const arg of t.customArgs ?? []) addCustomArgRow(arg);
   } else {
     const c = m as CleanupModel;
     modelFields.language.value = '';
     modelFields.reasoningEffort.value = c.reasoningEffort ?? '';
   }
-  syncAddCustomArgButton();
   modelReplacementList.replaceChildren();
   for (const rule of m.regexReplacements ?? []) addModelReplacementRow(rule);
   syncAddModelReplacementButton();
@@ -312,106 +314,40 @@ function loadSelectedModelToForm(): void {
   savedFormSnapshot = readFormSnapshot();
 }
 
-const MAX_CUSTOM_ARGS = 50;
+const CUSTOM_ARGS_PLACEHOLDER: Record<EndpointType, string> = {
+  'vercel-transcribe': '{\n  "providerOptions": {\n    "fishAudio": { "keyterms": ["Claude", "Codex"] }\n  }\n}',
+  'vercel-chat': '{\n  "temperature": 0,\n  "providerOptions": {}\n}',
+  'openai-chat': '{\n  "temperature": 0,\n  "provider": { "order": ["groq"] }\n}',
+  'openai-transcribe': '{\n  "keyterms": ["Claude", "Codex"],\n  "temperature": 0\n}'
+};
 
-function readRawCustomArgRows(): { key: string; value: string }[] {
-  return [...customArgsList.querySelectorAll<HTMLElement>('.profile-replacement-row')]
-    .map((row) => ({
-      key: row.querySelector<HTMLInputElement>('.custom-arg-key')!.value,
-      value: row.querySelector<HTMLInputElement>('.custom-arg-value')!.value
-    }));
-}
-
-function readCustomArgRows(): TranscribeCustomArg[] {
-  return readRawCustomArgRows().map(({ key, value }) => ({
-    key: key.trim(),
-    value: JSON.parse(value.trim()) as JsonValue
-  }));
-}
-
-function checkCustomArgRow(
-  keyInput: HTMLInputElement,
-  valInput: HTMLInputElement,
-  error: HTMLElement
-): boolean {
-  const key = keyInput.value.trim();
-  const raw = valInput.value.trim();
-  let keyInvalid = false;
-  let valInvalid = false;
-  let message = '';
-
-  if (!key) {
-    keyInvalid = true;
-    message = 'Enter a key.';
-  } else if (!raw) {
-    valInvalid = true;
-    message = 'Enter a JSON value (e.g. "hello", 0, true, or ["a", "b"]).';
-  } else {
-    try {
-      JSON.parse(raw);
-    } catch (err) {
-      valInvalid = true;
-      message = `Invalid JSON: ${(err as Error).message}`;
-    }
+function parseCustomArgsText(raw: string): { ok: true; value: JsonObject | undefined } | { ok: false; message: string } {
+  const trimmed = raw.trim();
+  if (!trimmed) return { ok: true, value: undefined };
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch (err) {
+    return { ok: false, message: `Invalid JSON: ${(err as Error).message}` };
   }
-
-  keyInput.setAttribute('aria-invalid', String(keyInvalid));
-  valInput.setAttribute('aria-invalid', String(valInvalid));
-  error.textContent = message;
-  return !message;
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return { ok: false, message: 'Custom arguments must be a JSON object (e.g. { "temperature": 0 }).' };
+  }
+  const obj = parsed as JsonObject;
+  return { ok: true, value: Object.keys(obj).length > 0 ? obj : undefined };
 }
 
-function addCustomArgRow(arg?: TranscribeCustomArg): void {
-  const row = document.createElement('div');
-  row.className = 'profile-replacement-row';
-
-  const keyInput = document.createElement('input');
-  keyInput.type = 'text';
-  keyInput.className = 'custom-arg-key';
-  keyInput.placeholder = 'Key (e.g. keyTerms)';
-  keyInput.setAttribute('aria-label', 'Argument key');
-  keyInput.spellcheck = false;
-  keyInput.maxLength = 200;
-  keyInput.value = arg?.key ?? '';
-
-  const valInput = document.createElement('input');
-  valInput.type = 'text';
-  valInput.className = 'custom-arg-value';
-  valInput.placeholder = 'JSON value (e.g. ["a", "b"] or "hello")';
-  valInput.setAttribute('aria-label', 'Argument JSON value');
-  valInput.spellcheck = false;
-  valInput.maxLength = 10_000;
-  valInput.value = arg ? JSON.stringify(arg.value) : '';
-
-  const remove = document.createElement('button');
-  remove.type = 'button';
-  remove.className = 'btn-secondary icon-btn replacement-remove';
-  remove.textContent = '×';
-  remove.title = 'Remove argument';
-  remove.setAttribute('aria-label', 'Remove argument');
-
-  const error = document.createElement('span');
-  error.className = 'profile-replacement-error';
-  error.setAttribute('role', 'status');
-
-  const onEdit = (): void => {
-    checkCustomArgRow(keyInput, valInput, error);
-    markDirtyExternal();
-  };
-  keyInput.addEventListener('input', onEdit);
-  valInput.addEventListener('input', onEdit);
-  remove.addEventListener('click', () => {
-    row.remove();
-    syncAddCustomArgButton();
-    markDirtyExternal();
-  });
-  row.append(keyInput, valInput, remove, error);
-  customArgsList.append(row);
-  syncAddCustomArgButton();
+function readCustomArgsJson(): JsonObject | undefined {
+  const result = parseCustomArgsText(modelFields.customArgs.value);
+  return result.ok ? result.value : undefined;
 }
 
-function syncAddCustomArgButton(): void {
-  addCustomArgBtn.disabled = customArgsList.childElementCount >= MAX_CUSTOM_ARGS;
+function checkCustomArgsJson(): boolean {
+  const result = parseCustomArgsText(modelFields.customArgs.value);
+  const message = result.ok ? '' : result.message;
+  modelFields.customArgs.setAttribute('aria-invalid', String(!result.ok));
+  customArgsError.textContent = message;
+  return result.ok;
 }
 
 function readModelReplacementRows(): ModelRegexReplacement[] {
@@ -493,7 +429,9 @@ function syncGuidance(): void {
   languageField.hidden = isText;
   reasoningEffortField.hidden = !isText;
   promptField.hidden = !isText && !isChat;
-  customArgsField.hidden = isText || isChat;
+  modelFields.customArgs.placeholder =
+    CUSTOM_ARGS_PLACEHOLDER[modelFields.endpointType.value as EndpointType] ??
+    CUSTOM_ARGS_PLACEHOLDER['openai-chat'];
   modelFields.model.placeholder = isText
     ? 'gpt-4o-mini'
     : modelFields.endpointType.value === 'openai-transcribe'
@@ -1328,12 +1266,7 @@ export function initModels(
   addProviderBtn.addEventListener('click', createProvider);
   addFirstProviderBtn.addEventListener('click', createProvider);
 
-  addCustomArgBtn.addEventListener('click', () => {
-    if (addCustomArgBtn.disabled) return;
-    addCustomArgRow();
-    markDirtyExternal();
-    customArgsList.querySelector<HTMLInputElement>('.profile-replacement-row:last-child .custom-arg-key')?.focus();
-  });
+  modelFields.customArgs.addEventListener('input', checkCustomArgsJson);
 
   addModelReplacementBtn.addEventListener('click', () => {
     if (addModelReplacementBtn.disabled) return;
@@ -1451,11 +1384,12 @@ export function loadModels(s: Settings): void {
   providers = (s.providers ?? []).map((p) => ({ ...p }));
   transcriptionModels = (s.transcriptionModels ?? []).map((model) => ({
     ...model,
-    customArgs: (model.customArgs ?? []).map((arg) => ({ ...arg })),
+    ...(model.customArgs ? { customArgs: structuredClone(model.customArgs) } : {}),
     regexReplacements: (model.regexReplacements ?? []).map((rule) => ({ ...rule }))
   }));
   cleanupModels = (s.cleanupModels ?? []).map((model) => ({
     ...model,
+    ...(model.customArgs ? { customArgs: structuredClone(model.customArgs) } : {}),
     regexReplacements: (model.regexReplacements ?? []).map((rule) => ({ ...rule }))
   }));
   if (!providers.some((p) => p.id === selectedProviderId)) {
@@ -1488,18 +1422,8 @@ export function selectedDraft(): ActiveDraft | null {
 
   const active = getSelectedModel();
   if (!active) return null;
-  if (activeModelKind() === 'transcribe' && !isChatEndpoint(modelFields.endpointType.value)) {
-    const argRows = [...customArgsList.querySelectorAll<HTMLElement>('.profile-replacement-row')];
-    let invalidArgs = false;
-    for (const row of argRows) {
-      const ok = checkCustomArgRow(
-        row.querySelector<HTMLInputElement>('.custom-arg-key')!,
-        row.querySelector<HTMLInputElement>('.custom-arg-value')!,
-        row.querySelector<HTMLElement>('.profile-replacement-error')!
-      );
-      if (!ok) invalidArgs = true;
-    }
-    if (invalidArgs) throw new Error('Fix invalid custom arguments before saving.');
+  if (!checkCustomArgsJson()) {
+    throw new Error('Fix invalid custom arguments JSON before saving.');
   }
   const rows = [...modelReplacementList.querySelectorAll<HTMLElement>('.profile-replacement-row')];
   let invalid = false;

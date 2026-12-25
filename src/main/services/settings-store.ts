@@ -9,6 +9,7 @@ import {
   DEFAULT_PROVIDER,
   DEFAULT_TRANSCRIBE_MODEL,
   defaultSettingsFor,
+  JsonObject,
   JsonValue,
   ModeConfig,
   ModelKind,
@@ -18,7 +19,6 @@ import {
   ProvidersData,
   ReasoningEffort,
   Settings,
-  TranscribeCustomArg,
   TranscriptionModel
 } from '@shared/types';
 import { readJsonFile, writeJsonAtomic } from '../user-data/json-io';
@@ -48,33 +48,41 @@ function sanitizeProvider(provider: ProviderConfig): ProviderConfig {
   };
 }
 
-function sanitizeCustomArgs(value: unknown): TranscribeCustomArg[] {
-  if (!Array.isArray(value)) return [];
-  if (value.length > 50) throw new Error('At most 50 custom arguments are allowed.');
-  const result: TranscribeCustomArg[] = [];
-  for (const item of value) {
-    if (!item || typeof item !== 'object') continue;
-    const key = typeof (item as { key?: unknown }).key === 'string'
-      ? (item as { key: string }).key.trim()
-      : '';
-    if (!key) continue;
-    if (key.length > 200) throw new Error(`Custom argument "${key.slice(0, 30)}" key is too long.`);
-    const rawVal = (item as { value?: unknown }).value;
-    let serialized: string;
-    try {
-      serialized = JSON.stringify(rawVal === undefined ? '' : rawVal);
-    } catch {
-      throw new Error(`Custom argument "${key}" value must be JSON-serializable.`);
+function sanitizeCustomArgs(value: unknown): JsonObject | undefined {
+  if (value === undefined || value === null) return undefined;
+
+  let obj: Record<string, unknown>;
+  if (Array.isArray(value)) {
+    // Migrate legacy `{ key, value }[]` array format into a plain JSON object.
+    obj = {};
+    for (const item of value) {
+      if (!item || typeof item !== 'object') continue;
+      const key = typeof (item as { key?: unknown }).key === 'string'
+        ? (item as { key: string }).key.trim()
+        : '';
+      if (!key) continue;
+      obj[key] = (item as { value?: unknown }).value ?? '';
     }
-    if (serialized === undefined) {
-      throw new Error(`Custom argument "${key}" value must be JSON-serializable.`);
-    }
-    if (serialized.length > 10_000) {
-      throw new Error(`Custom argument "${key.slice(0, 30)}" value is too long.`);
-    }
-    result.push({ key, value: JSON.parse(serialized) as JsonValue });
+  } else if (typeof value === 'object') {
+    obj = value as Record<string, unknown>;
+  } else {
+    throw new Error('Custom arguments must be a JSON object.');
   }
-  return result;
+
+  let serialized: string;
+  try {
+    serialized = JSON.stringify(obj);
+  } catch {
+    throw new Error('Custom arguments must be JSON-serializable.');
+  }
+  if (!serialized) {
+    throw new Error('Custom arguments must be JSON-serializable.');
+  }
+  if (serialized.length > 20_000) {
+    throw new Error('Custom arguments JSON is too large.');
+  }
+  const parsed = JSON.parse(serialized) as JsonObject;
+  return Object.keys(parsed).length > 0 ? parsed : undefined;
 }
 
 function sanitizeTranscriptionModel(model: TranscriptionModel): TranscriptionModel {
@@ -87,7 +95,7 @@ function sanitizeTranscriptionModel(model: TranscriptionModel): TranscriptionMod
     model: model.model ?? '',
     language: model.language ?? '',
     ...(model.prompt !== undefined ? { prompt: model.prompt } : {}),
-    ...(customArgs.length > 0 ? { customArgs } : {}),
+    ...(customArgs ? { customArgs } : {}),
     regexReplacements: validateModelReplacements(model.regexReplacements)
   };
 }
@@ -98,6 +106,7 @@ function sanitizeCleanupModel(model: CleanupModel): CleanupModel {
     model.reasoningEffort && VALID_REASONING_EFFORTS.has(model.reasoningEffort)
       ? model.reasoningEffort
       : '';
+  const customArgs = sanitizeCustomArgs(model.customArgs);
   return {
     id: model.id,
     name: model.name,
@@ -106,6 +115,7 @@ function sanitizeCleanupModel(model: CleanupModel): CleanupModel {
     model: model.model ?? '',
     ...(reasoningEffort ? { reasoningEffort } : {}),
     ...(model.prompt !== undefined ? { prompt: model.prompt } : {}),
+    ...(customArgs ? { customArgs } : {}),
     regexReplacements: validateModelReplacements(model.regexReplacements)
   };
 }

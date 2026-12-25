@@ -36,13 +36,13 @@
             <g transform="translate(128 128) scale(0.9) translate(-128 -128)">
               <path
                 mask="url(#headerFeatherMask)"
-                fill="#ffffff"
+                fill="currentColor"
                 d="M 222 22 C 176 24, 126 50, 90 90 C 64 118, 46 150, 36 184 L 30 204 L 50 198 C 86 186, 120 168, 148 144 L 128 140 L 158 132 C 178 112, 194 88, 206 62 L 186 60 L 212 50 C 218 38, 221 29, 222 22 Z"
               />
               <path
                 d="M 34 228 C 94 226, 154 222, 224 224"
                 fill="none"
-                stroke="#ffffff"
+                stroke="currentColor"
                 stroke-width="16"
                 stroke-linecap="round"
               />
@@ -382,19 +382,23 @@
                   <p class="hint" id="promptHint"></p>
                 </div>
 
-                <div class="profile-replacements" id="customArgsField" hidden>
-                  <div class="profile-replacements-head">
-                    <div class="label-with-info">
-                      <h2 class="section-title">Custom arguments</h2>
-                      <button
-                        type="button"
-                        class="info-tip"
-                        data-tooltip="Extra key-value fields sent with the transcription request (e.g. keyTerms, temperature). Values must be valid JSON (e.g. [&quot;a&quot;, &quot;b&quot;], &quot;text&quot;, 0, true)."
-                      ></button>
-                    </div>
-                    <button type="button" class="btn-secondary" id="addCustomArg">+ Add argument</button>
+                <div class="field" id="customArgsField">
+                  <div class="label-with-info">
+                    <label for="customArgs">Custom arguments <span class="label-hint">(optional JSON)</span></label>
+                    <button
+                      type="button"
+                      class="info-tip"
+                      data-tooltip="Optional JSON object merged directly into the request body / AI SDK options (or appended as multipart form fields for OpenAI Transcription)."
+                    ></button>
                   </div>
-                  <div id="customArgsList" class="profile-replacement-list"></div>
+                  <textarea
+                    id="customArgs"
+                    class="json-textarea"
+                    rows="4"
+                    spellcheck="false"
+                    autocomplete="off"
+                  ></textarea>
+                  <span class="field-error" id="customArgsError" role="status"></span>
                 </div>
 
                 <div class="profile-replacements">

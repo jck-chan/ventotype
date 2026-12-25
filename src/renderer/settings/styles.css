@@ -65,6 +65,7 @@ html, body {
   width: 46px;
   height: 46px;
   flex-shrink: 0;
+  color: var(--text-label);
   transform: translateY(2px);
 }
 
@@ -639,6 +640,21 @@ textarea:focus {
   overflow-wrap: anywhere;
 }
 .profile-replacement-error:empty { display: none; }
+
+.json-textarea {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12.5px;
+  line-height: 1.45;
+  resize: vertical;
+}
+.json-textarea[aria-invalid="true"] { border-color: var(--warn); }
+
+.field-error {
+  color: var(--warn);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+.field-error:empty { display: none; }
 
 /* ── Selects ─────────────────────────────────────────────────────────────── */
 /* The profile trigger is a button, not a <select>, but it has to read as the

@@ -168,10 +168,10 @@ test('Transcriber.transcribe and cleanText resolve providers, apply <t>...</t> r
     model: 'whisper-1',
     language: '',
     prompt: 'should-not-be-sent',
-    customArgs: [
-      { key: 'temperature', value: 0 },
-      { key: 'keyTerms', value: ['VentoType', 'PolyU'] }
-    ],
+    customArgs: {
+      temperature: 0,
+      keyterms: ['VentoType', 'PolyU']
+    },
     regexReplacements: []
   };
   const cleanupModel = {
@@ -217,7 +217,7 @@ test('Transcriber.transcribe and cleanText resolve providers, apply <t>...</t> r
   assert.equal(requests[0].headers.Authorization, 'Bearer secret-key');
   assert.equal(requests[0].body.get('prompt'), null);
   assert.equal(requests[0].body.get('temperature'), '0');
-  assert.equal(requests[0].body.get('keyTerms'), '["VentoType","PolyU"]');
+  assert.deepEqual(requests[0].body.getAll('keyterms'), ['VentoType', 'PolyU']);
   assert.equal(requests[1].headers.Authorization, 'Bearer secret-key');
   const cleanupBody = JSON.parse(requests[1].body);
   assert.equal(cleanupBody.reasoning_effort, 'low');
@@ -240,11 +240,14 @@ test('Transcriber.transcribe and cleanText resolve providers, apply <t>...</t> r
       type: 'openai-chat',
       model: 'gemini-2.5-flash',
       prompt: 'Transcribe cleanly in <t>...</t>.',
+      customArgs: { temperature: 0, provider: { order: ['groq'] } },
       regexReplacements: DEFAULT_TAG_REGEX_REPLACEMENTS
     }
   );
   assert.equal(chatTranscribe.text, 'Hello world.');
   const chatTranscribeBody = JSON.parse(requests[3].body);
+  assert.equal(chatTranscribeBody.temperature, 0);
+  assert.deepEqual(chatTranscribeBody.provider, { order: ['groq'] });
   assert.equal(chatTranscribeBody.messages[0].content, 'Do the following task.');
   assert.equal(chatTranscribeBody.messages[1].content[0].text, 'Transcribe cleanly in <t>...</t>.');
 });
@@ -313,35 +316,30 @@ test('SettingsStore reconciles models and modes when providers or models are del
   assert.deepEqual(new SettingsStore().value.modes, []);
 });
 
-test('buildVercelTranscribeProviderOptions maps spacexai/* to xai and supports dotted namespaces', () => {
+test('buildVercelTranscribeOptions passes customArgs through directly and merges openai language', () => {
   const load = loadModules({
     './logger': { log: { info() {}, warn() {}, error() {} } },
     '@ai-sdk/gateway': { createGateway: () => () => ({}) },
     ai: { generateText: async () => ({ text: '', response: { body: {} } }), transcribe: async () => ({ text: '' }) }
   });
-  const { buildVercelTranscribeProviderOptions } = load('src/main/services/transcriber.ts');
+  const { buildVercelTranscribeOptions } = load('src/main/services/transcriber.ts');
 
   assert.deepEqual(
-    structuredClone(buildVercelTranscribeProviderOptions('spacexai/grok-stt', 'en', [
-      { key: 'keyterm', value: ['Claude'] }
-    ])),
-    { xai: { language: 'en', keyterm: ['Claude'] } }
+    structuredClone(buildVercelTranscribeOptions('fish-audio/transcribe-2-pro', '', {
+      providerOptions: { fishAudio: { keyterms: ['Claude'] } }
+    })),
+    { providerOptions: { fishAudio: { keyterms: ['Claude'] } } }
   );
 
   assert.deepEqual(
-    structuredClone(buildVercelTranscribeProviderOptions('spacexai/grok-stt', '', [
-      { key: 'keyterm', value: ['Claude'] },
-      { key: 'gateway.only', value: ['xai'] }
-    ])),
-    { xai: { keyterm: ['Claude'] }, gateway: { only: ['xai'] } }
+    structuredClone(buildVercelTranscribeOptions('openai/whisper-1', 'zh', {
+      providerOptions: { openai: { prompt: 'VentoType' } }
+    })),
+    { providerOptions: { openai: { language: 'zh', prompt: 'VentoType' } } }
   );
 
   assert.deepEqual(
-    structuredClone(buildVercelTranscribeProviderOptions('openai/whisper-1', 'zh', [
-      { key: 'prompt', value: 'VentoType' }
-    ])),
-    { openai: { language: 'zh', prompt: 'VentoType' } }
+    structuredClone(buildVercelTranscribeOptions('openai/whisper-1', '', undefined)),
+    {}
   );
-
-  assert.equal(buildVercelTranscribeProviderOptions('openai/whisper-1', '', []), undefined);
 });
