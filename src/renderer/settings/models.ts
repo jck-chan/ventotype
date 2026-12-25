@@ -443,7 +443,7 @@ function syncGuidance(): void {
   if (isText) {
     modelFields.prompt.placeholder = DEFAULT_CLEANUP_PROMPT;
     promptHint.textContent =
-      'Sent with the transcribed text in the user message. Leave empty to use the built-in prompt (<t>...</t>).';
+      'Sent with the transcribed text in the user message. Leave empty to use the built-in prompt (<type>...</type>).';
   } else if (isChat) {
     modelFields.prompt.placeholder = DEFAULT_TRANSCRIPTION_PROMPT;
     promptHint.textContent =

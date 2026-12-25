@@ -36,16 +36,20 @@ function loadModules(mocks = {}, globals = {}) {
   return (path) => load(join(root, path));
 }
 
-test('default <t>...</t> regex replacements strip preambles and postambles across newlines', () => {
+test('default <t>...</t> and <type>...</type> regex replacements strip preambles and postambles across newlines', () => {
   const load = loadModules();
-  const { DEFAULT_TAG_REGEX_REPLACEMENTS } = load('src/shared/types.ts');
+  const { DEFAULT_TAG_REGEX_REPLACEMENTS, DEFAULT_CLEANUP_TAG_REGEX_REPLACEMENTS } = load('src/shared/types.ts');
   const { applyModelReplacements } = load('src/shared/model-replacements.ts');
 
   const wrapped = 'Sure, here is the cleaned text:\n<t>Hello world.\nSecond line.</t>\nLet me know!';
   assert.equal(applyModelReplacements(wrapped, DEFAULT_TAG_REGEX_REPLACEMENTS).trim(), 'Hello world.\nSecond line.');
 
+  const wrappedCleanup = 'Sure, here is the cleaned text:\n<type>Hello world.\nSecond line.</type>\nLet me know!';
+  assert.equal(applyModelReplacements(wrappedCleanup, DEFAULT_CLEANUP_TAG_REGEX_REPLACEMENTS).trim(), 'Hello world.\nSecond line.');
+
   const plain = 'No tags at all.';
   assert.equal(applyModelReplacements(plain, DEFAULT_TAG_REGEX_REPLACEMENTS).trim(), 'No tags at all.');
+  assert.equal(applyModelReplacements(plain, DEFAULT_CLEANUP_TAG_REGEX_REPLACEMENTS).trim(), 'No tags at all.');
 });
 
 test('migration 006 + 007 migrate profiles.json to providers.json, models.json, and modes.json', () => {
@@ -144,13 +148,20 @@ test('Transcriber.transcribe and cleanText resolve providers, apply <t>...</t> r
       if (String(url).endsWith('/audio/transcriptions')) {
         return Response.json({ text: 'um hello uh world' });
       }
+      const parsedBody = JSON.parse(init.body);
+      const isChatTranscribe = Array.isArray(parsedBody.messages?.[1]?.content);
       return Response.json({
-        choices: [{ message: { content: 'Here you go:\n<t>Hello world.</t>' } }]
+        choices: [{ message: { content: isChatTranscribe ? 'Here you go:\n<t>Hello world.</t>' : 'Here you go:\n<type>Hello world.</type>' } }]
       });
     }
   });
 
-  const { DEFAULT_CLEANUP_PROMPT, DEFAULT_TAG_REGEX_REPLACEMENTS, defaultSettingsFor } = load('src/shared/types.ts');
+  const {
+    DEFAULT_CLEANUP_PROMPT,
+    DEFAULT_CLEANUP_TAG_REGEX_REPLACEMENTS,
+    DEFAULT_TAG_REGEX_REPLACEMENTS,
+    defaultSettingsFor
+  } = load('src/shared/types.ts');
   const { Transcriber } = load('src/main/services/transcriber.ts');
   const { DictationController } = load('src/main/services/dictation-controller.ts');
 
@@ -182,7 +193,7 @@ test('Transcriber.transcribe and cleanText resolve providers, apply <t>...</t> r
     model: 'gpt-5-mini',
     reasoningEffort: 'low',
     prompt: '',
-    regexReplacements: DEFAULT_TAG_REGEX_REPLACEMENTS
+    regexReplacements: DEFAULT_CLEANUP_TAG_REGEX_REPLACEMENTS
   };
   const settings = {
     ...defaultSettingsFor('darwin'),

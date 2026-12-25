@@ -134,6 +134,12 @@ export const DEFAULT_TAG_REGEX_REPLACEMENTS: ModelRegexReplacement[] = [
   { pattern: '</t>[\\s\\S]*$', replacement: '' }
 ];
 
+/** Default regex replacements for text cleanup models that strip everything before `<type>` and from `</type>` onward. */
+export const DEFAULT_CLEANUP_TAG_REGEX_REPLACEMENTS: ModelRegexReplacement[] = [
+  { pattern: '^[\\s\\S]*?<type>', replacement: '' },
+  { pattern: '</type>[\\s\\S]*$', replacement: '' }
+];
+
 export const DEFAULT_PROVIDER: ProviderConfig = {
   id: globalThis.crypto.randomUUID(),
   name: 'Default provider',
@@ -159,7 +165,7 @@ export const DEFAULT_CLEANUP_MODEL: CleanupModel = {
   model: '',
   reasoningEffort: '',
   prompt: '',
-  regexReplacements: DEFAULT_TAG_REGEX_REPLACEMENTS.map((rule) => ({ ...rule }))
+  regexReplacements: DEFAULT_CLEANUP_TAG_REGEX_REPLACEMENTS.map((rule) => ({ ...rule }))
 };
 
 export const DEFAULT_MODE: ModeConfig = {
@@ -232,7 +238,14 @@ user dictionary: `;
 
 /** Used by text cleanup models that leave the prompt field empty. */
 export const DEFAULT_CLEANUP_PROMPT =
-  'Clean up the text and remove hesitations. Output the result in <t>...</t>.';
+`Clean up the text and remove hesitations.
+Optionally reformat (line breaks, listing, context-specific format). But avoid m-dash.
+
+Language varieties:
+* (None)
+
+Must preserve the original language mixing & meaning carefully.
+Wrap the result in a pair of <type> </type> tags.`;
 
 export interface RecordOptions {
   audioFormat: AppSettings['audioFormat'];
