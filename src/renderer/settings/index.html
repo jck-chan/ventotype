@@ -385,13 +385,23 @@
                 </div>
 
                 <div class="field" id="customArgsField">
-                  <div class="label-with-info">
-                    <label for="customArgs">Custom arguments <span class="label-hint">(optional JSON)</span></label>
+                  <div class="field-head">
+                    <div class="label-with-info">
+                      <label for="customArgs">Custom arguments <span class="label-hint">(optional JSON)</span></label>
+                      <button
+                        type="button"
+                        class="info-tip"
+                        data-tooltip="Optional JSON object merged directly into the request body / AI SDK options (or appended as multipart form fields for OpenAI Transcription)."
+                      ></button>
+                    </div>
                     <button
                       type="button"
-                      class="info-tip"
-                      data-tooltip="Optional JSON object merged directly into the request body / AI SDK options (or appended as multipart form fields for OpenAI Transcription)."
-                    ></button>
+                      class="btn-secondary small"
+                      id="formatCustomArgs"
+                      title="Format JSON (4-space indentation)"
+                    >
+                      Format
+                    </button>
                   </div>
                   <textarea
                     id="customArgs"

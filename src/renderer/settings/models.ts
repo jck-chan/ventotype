@@ -50,6 +50,7 @@ const reasoningEffortField = $('reasoningEffortField');
 const promptField = $('promptField');
 const promptHint = $('promptHint');
 const customArgsError = $('customArgsError');
+const formatCustomArgsBtn = $<HTMLButtonElement>('formatCustomArgs');
 const copyPromptBtn = $<HTMLButtonElement>('copyPrompt');
 const copyIcon = $('copy-icon');
 const copyDoneIcon = $('copy-done');
@@ -300,7 +301,7 @@ function loadSelectedModelToForm(): void {
   modelFields.prompt.value = m.prompt ?? '';
   modelFields.customArgs.value =
     m.customArgs && Object.keys(m.customArgs).length > 0
-      ? JSON.stringify(m.customArgs, null, 2)
+      ? JSON.stringify(m.customArgs, null, 4)
       : '';
   checkCustomArgsJson();
   if (kind === 'transcribe') {
@@ -321,13 +322,15 @@ function loadSelectedModelToForm(): void {
   savedFormSnapshot = readFormSnapshot();
 }
 
+const JSON_INDENT = '    ';
+
 const CUSTOM_ARGS_PLACEHOLDER: Record<EndpointType, string> = {
-  'vercel-transcribe': '{\n  "providerOptions": {\n    "fishAudio": { "keyterms": ["Claude", "Codex"] }\n  }\n}',
-  'vercel-chat': '{\n  "temperature": 0,\n  "providerOptions": {}\n}',
-  'vercel-tool': '{\n  "temperature": 0,\n  "providerOptions": {}\n}',
-  'openai-chat': '{\n  "temperature": 0,\n  "provider": { "order": ["groq"] }\n}',
-  'openai-tool': '{\n  "temperature": 0,\n  "provider": { "order": ["groq"] }\n}',
-  'openai-transcribe': '{\n  "keyterms": ["Claude", "Codex"],\n  "temperature": 0\n}'
+  'vercel-transcribe': '{\n    "providerOptions": {\n        "fishAudio": { "keyterms": ["Claude", "Codex"] }\n    }\n}',
+  'vercel-chat': '{\n    "temperature": 0,\n    "providerOptions": {}\n}',
+  'vercel-tool': '{\n    "temperature": 0,\n    "providerOptions": {}\n}',
+  'openai-chat': '{\n    "temperature": 0,\n    "provider": { "order": ["groq"] }\n}',
+  'openai-tool': '{\n    "temperature": 0,\n    "provider": { "order": ["groq"] }\n}',
+  'openai-transcribe': '{\n    "keyterms": ["Claude", "Codex"],\n    "temperature": 0\n}'
 };
 
 function parseCustomArgsText(raw: string): { ok: true; value: JsonObject | undefined } | { ok: false; message: string } {
@@ -352,11 +355,75 @@ function readCustomArgsJson(): JsonObject | undefined {
 }
 
 function checkCustomArgsJson(): boolean {
-  const result = parseCustomArgsText(modelFields.customArgs.value);
+  const raw = modelFields.customArgs.value;
+  const result = parseCustomArgsText(raw);
   const message = result.ok ? '' : result.message;
   modelFields.customArgs.setAttribute('aria-invalid', String(!result.ok));
   customArgsError.textContent = message;
+  formatCustomArgsBtn.disabled = raw.trim().length === 0;
   return result.ok;
+}
+
+function formatCustomArgsJson(): void {
+  const raw = modelFields.customArgs.value.trim();
+  if (!raw) return;
+  const result = parseCustomArgsText(raw);
+  if (!result.ok) {
+    checkCustomArgsJson();
+    modelFields.customArgs.focus();
+    return;
+  }
+  const formatted = JSON.stringify(result.value ?? {}, null, 4);
+  if (modelFields.customArgs.value !== formatted) {
+    modelFields.customArgs.value = formatted;
+    markDirtyExternal();
+  }
+  checkCustomArgsJson();
+}
+
+function handleJsonTextareaTab(e: KeyboardEvent): void {
+  if (e.key !== 'Tab' || e.ctrlKey || e.metaKey || e.altKey) return;
+  e.preventDefault();
+  const el = modelFields.customArgs;
+  const start = el.selectionStart;
+  const end = el.selectionEnd;
+  const value = el.value;
+
+  if (!e.shiftKey) {
+    if (start === end || !value.slice(start, end).includes('\n')) {
+      el.value = value.slice(0, start) + JSON_INDENT + value.slice(end);
+      el.selectionStart = el.selectionEnd = start + JSON_INDENT.length;
+    } else {
+      const lineStart = value.lastIndexOf('\n', start - 1) + 1;
+      const block = value.slice(lineStart, end);
+      const indented = block.replace(/^/gm, JSON_INDENT);
+      el.value = value.slice(0, lineStart) + indented + value.slice(end);
+      el.selectionStart = start + JSON_INDENT.length;
+      el.selectionEnd = end + (indented.length - block.length);
+    }
+  } else {
+    const lineStart = value.lastIndexOf('\n', start - 1) + 1;
+    const block = value.slice(lineStart, end);
+    const lines = block.split('\n');
+    let firstRemoved = 0;
+    let totalRemoved = 0;
+    const outdented = lines
+      .map((line, i) => {
+        const match = line.match(/^(?: {1,4}|\t)/);
+        const removed = match ? match[0].length : 0;
+        if (i === 0) firstRemoved = removed;
+        totalRemoved += removed;
+        return line.slice(removed);
+      })
+      .join('\n');
+    if (totalRemoved === 0) return;
+    el.value = value.slice(0, lineStart) + outdented + value.slice(end);
+    el.selectionStart = Math.max(lineStart, start - firstRemoved);
+    el.selectionEnd = Math.max(el.selectionStart, end - totalRemoved);
+  }
+
+  checkCustomArgsJson();
+  markDirtyExternal();
 }
 
 function readModelReplacementRows(): ModelRegexReplacement[] {
@@ -1282,6 +1349,8 @@ export function initModels(
   addFirstProviderBtn.addEventListener('click', createProvider);
 
   modelFields.customArgs.addEventListener('input', checkCustomArgsJson);
+  modelFields.customArgs.addEventListener('keydown', handleJsonTextareaTab);
+  formatCustomArgsBtn.addEventListener('click', formatCustomArgsJson);
 
   addModelReplacementBtn.addEventListener('click', () => {
     if (addModelReplacementBtn.disabled) return;
