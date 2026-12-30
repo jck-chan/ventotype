@@ -37,14 +37,25 @@ function loadServices(platform, mocks) {
   return (path) => load(join(root, path));
 }
 
-function fixture(platform, patch = {}, { failInput = false, staleClipboard = false, failMacPasteEvents = false } = {}) {
+function fixture(
+  platform,
+  patch = {},
+  { failInput = false, staleClipboard = false, failMacPasteEvents = false, macVKeyCode = 9, driftClipboardOnce = false } = {}
+) {
   const events = [];
   let clipboardText = 'previous clipboard';
+  let readCount = 0;
   const load = loadServices(platform, {
     electron: {
       app: { isPackaged: false, getAppPath: () => root },
       clipboard: {
-        readText: () => clipboardText,
+        readText: () => {
+          readCount += 1;
+          if (driftClipboardOnce && readCount === 2) {
+            clipboardText = 'clobbered during settle';
+          }
+          return clipboardText;
+        },
         writeText(text) {
           events.push({ kind: 'copy', text });
           if (!staleClipboard) clipboardText = text;
@@ -61,13 +72,29 @@ function fixture(platform, patch = {}, { failInput = false, staleClipboard = fal
             if (failInput) throw new Error('input failed');
             events.push({ kind: 'typing', text });
           };
-          if (signature.includes('paste_text')) return () => {
-            assert.equal(signature, 'int paste_text()');
-            if (failMacPasteEvents) return 0;
-            if (failInput) throw new Error('input failed');
-            events.push({ kind: 'paste', text: clipboardText });
-            return 1;
+          if (signature.includes('paste_v_keycode')) return () => {
+            assert.equal(signature, 'uint16 paste_v_keycode()');
+            return macVKeyCode;
           };
+          if (signature.includes('paste_text_key')) {
+            assert.equal(signature, 'int paste_text_key(uint16 keycode)');
+            const invoke = (keyCode) => {
+              if (failMacPasteEvents) return 0;
+              if (failInput) throw new Error('input failed');
+              events.push({ kind: 'paste', text: clipboardText, keyCode });
+              return 1;
+            };
+            invoke.async = (keyCode, callback) => {
+              setTimeout(() => {
+                try {
+                  callback(null, invoke(keyCode));
+                } catch (err) {
+                  callback(err);
+                }
+              }, 0);
+            };
+            return invoke;
+          }
           return (count, inputs, size) => {
             if (failInput) return 0;
             const keys = structuredClone(inputs.map((input) => input.ki));
@@ -191,6 +218,26 @@ test('macOS reports failed paste event creation and skips the optional copy', as
   const f = fixture('darwin', { typingMode: 'paste', copyToClipboard: true }, { failMacPasteEvents: true });
   await assert.rejects(f.typer.type('Hello'), /macOS could not create the paste input events/);
   assert.deepEqual(f.events.map(({ kind }) => kind), ['copy']);
+});
+
+test('macOS resolves the layout V keycode and passes it to async paste', async () => {
+  const f = fixture('darwin', { typingMode: 'paste' }, { macVKeyCode: 47 });
+  await f.typer.type('Hello');
+  assert.deepEqual(f.events, [
+    { kind: 'copy', text: 'Hello' },
+    { kind: 'paste', text: 'Hello', keyCode: 47 }
+  ]);
+});
+
+test('clipboard drift during settle is rewritten and re-verified before pasting', async () => {
+  const f = fixture('darwin', { typingMode: 'paste' }, { driftClipboardOnce: true });
+  await f.typer.type('Hello');
+  assert.deepEqual(f.events.map(({ kind, text }) => ({ kind, text })), [
+    { kind: 'copy', text: 'Hello' },
+    { kind: 'copy', text: 'Hello' },
+    { kind: 'paste', text: 'Hello' }
+  ]);
+  assert.equal(f.clipboardText(), 'Hello');
 });
 
 test('the selected typing mode persists and reloads; old settings get the default', () => {

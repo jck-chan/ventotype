@@ -22,6 +22,28 @@ enum NativeTyperTests {
                 $0.getIntegerValueField(.eventSourceStateID) ==
                     Int64(CGEventSourceStateID.combinedSessionState.rawValue)
             }, "Paste uses login-session event state")
+
+            try expect(pasteStepPausesMicroseconds.count == events.count - 1 &&
+                       pasteStepPausesMicroseconds[0] >= 20_000 &&
+                       pasteStepPausesMicroseconds[1] + pasteStepPausesMicroseconds[2] >= 50_000,
+                       "Paste step pauses hold Command across multiple frames after V down")
+
+            try expect(interferingPasteModifiers.contains(.maskShift) &&
+                       interferingPasteModifiers.contains(.maskControl) &&
+                       interferingPasteModifiers.contains(.maskAlternate) &&
+                       interferingPasteModifiers.contains(.maskCommand) &&
+                       interferingPasteModifiers.contains(.maskSecondaryFn) &&
+                       !interferingPasteModifiers.contains(.maskAlphaShift),
+                       "Interfering modifier set covers shortcut modifiers without blocking on Caps Lock")
+
+            let resolvedV = paste_v_keycode()
+            try expect(resolvedV < 128, "Resolved layout keycode for 'v' is a valid virtual keycode")
+
+            guard let customEvents = pasteEvents(virtualKey: 47) else {
+                throw failure("Could not create paste events for custom layout keycode")
+            }
+            try expect(customEvents.map { $0.getIntegerValueField(.keyboardEventKeycode) } == [55, 47, 47, 55],
+                       "Custom keyboard layout keycode is applied to V down and V up")
         } catch {
             fputs("Native paste regression failed: \(error.localizedDescription)\n", stderr)
             exit(1)

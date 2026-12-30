@@ -46,9 +46,15 @@ export class Typer {
 // CGEventKeyboardSetUnicodeString, wrapped by native/typer.swift. Loaded in
 // this process because posting events needs the app's own Accessibility grant.
 
+interface MacPasteKeyFn {
+  (keyCode: number): number;
+  async?: (keyCode: number, callback: (err: Error | null, result: number) => void) => void;
+}
+
 interface MacInput {
   typeText: (text: string) => void;
-  pasteText: () => number;
+  pasteVKeyCode: () => number;
+  pasteTextKey: MacPasteKeyFn;
 }
 
 let macInputApi: MacInput | null = null;
@@ -61,10 +67,29 @@ function macInput(): MacInput {
     const library = koffi.load(path);
     macInputApi = {
       typeText: library.func('void type_text(const char *text)') as MacInput['typeText'],
-      pasteText: library.func('int paste_text()') as MacInput['pasteText']
+      pasteVKeyCode: library.func('uint16 paste_v_keycode()') as MacInput['pasteVKeyCode'],
+      pasteTextKey: library.func('int paste_text_key(uint16 keycode)') as MacPasteKeyFn
     };
   }
   return macInputApi;
+}
+
+async function pasteMac(): Promise<boolean> {
+  const input = macInput();
+  // Resolve the current layout's 'v' keycode on the main thread (TIS requires
+  // it), then post the timed CGEvent sequence off the main thread via koffi's
+  // async worker so Electron's Cocoa runloop stays responsive during the paste.
+  const keyCode = input.pasteVKeyCode();
+  if (typeof input.pasteTextKey.async === 'function') {
+    const ok = await new Promise<number>((resolve, reject) => {
+      input.pasteTextKey.async!(keyCode, (err, result) => {
+        if (err) reject(err);
+        else resolve(result);
+      });
+    });
+    return Boolean(ok);
+  }
+  return Boolean(input.pasteTextKey(keyCode));
 }
 
 // ── Windows ──────────────────────────────────────────────────────────────────
@@ -143,9 +168,9 @@ function pasteWindows(): void {
 const CLIPBOARD_WRITE_TIMEOUT_MS = 500;
 // Give the OS pasteboard daemon a moment to propagate the write cross-process
 // before firing Command+V / Control+V.
-const CLIPBOARD_SETTLE_MS = 35;
+const CLIPBOARD_SETTLE_MS = 50;
 // Let the focused app consume the paste before any optional clipboard copy.
-const PASTE_SETTLE_MS = 120;
+const PASTE_SETTLE_MS = 150;
 
 async function pasteViaClipboard(text: string): Promise<void> {
   clipboard.writeText(text);
@@ -153,11 +178,18 @@ async function pasteViaClipboard(text: string): Promise<void> {
   // can never fire against stale clipboard contents.
   await waitForClipboardText(text, CLIPBOARD_WRITE_TIMEOUT_MS);
   await delay(CLIPBOARD_SETTLE_MS);
+  // Re-verify right before firing the shortcut in case a clipboard utility or
+  // pasteboard race altered the contents during the settle window.
+  if (clipboard.readText() !== text) {
+    clipboard.writeText(text);
+    await waitForClipboardText(text, CLIPBOARD_WRITE_TIMEOUT_MS);
+    await delay(CLIPBOARD_SETTLE_MS);
+  }
 
   try {
     switch (process.platform) {
       case 'darwin':
-        if (!macInput().pasteText()) {
+        if (!(await pasteMac())) {
           throw new Error('macOS could not create the paste input events.');
         }
         break;
