@@ -123,7 +123,7 @@ export class HistoryStore extends EventEmitter {
   private readonly entriesDir: string;
   private readonly audioDir: string;
   private summaries: HistorySummary[] = [];
-  private sweepTimer: ReturnType<typeof setInterval> | null = null;
+  private sweepTimer: ReturnType<typeof setTimeout> | null = null;
   private initialized = false;
 
   constructor(
@@ -153,17 +153,15 @@ export class HistoryStore extends EventEmitter {
     this.summaries = this.loadIndex();
     this.sweepExpired();
     this.sweepOrphans();
-    this.sweepTimer = setInterval(() => {
-      this.sweepExpired();
-    }, SWEEP_INTERVAL_MS);
-    this.sweepTimer.unref?.();
+    this.scheduleNextSweep();
   }
 
   stop(): void {
     if (this.sweepTimer) {
-      clearInterval(this.sweepTimer);
+      clearTimeout(this.sweepTimer);
       this.sweepTimer = null;
     }
+    this.initialized = false;
   }
 
   list(): HistorySummary[] {
@@ -237,6 +235,7 @@ export class HistoryStore extends EventEmitter {
     this.summaries = [summary, ...this.summaries.filter((s) => s.id !== id)]
       .sort((a, b) => b.createdAt - a.createdAt);
     this.saveIndex();
+    this.scheduleNextSweep();
     this.emit('change', this.list());
     return entry;
   }
@@ -262,6 +261,7 @@ export class HistoryStore extends EventEmitter {
     if (!exists) return false;
     this.summaries = this.summaries.filter((s) => s.id !== id);
     this.saveIndex();
+    this.scheduleNextSweep();
     this.emit('change', this.list());
     return true;
   }
@@ -280,6 +280,7 @@ export class HistoryStore extends EventEmitter {
     if (removed > 0) {
       this.summaries = kept;
       this.saveIndex();
+      this.scheduleNextSweep();
       this.emit('change', this.list());
     }
     return removed;
@@ -302,6 +303,7 @@ export class HistoryStore extends EventEmitter {
       writeJsonAtomic(this.entryPath(id), { ...entry, pinned });
     }
 
+    this.scheduleNextSweep();
     this.emit('change', this.list());
     return { ...updatedSummary };
   }
@@ -348,7 +350,32 @@ export class HistoryStore extends EventEmitter {
       this.emit('change', this.list());
       log.info(`[history] swept ${removed} expired entr${removed === 1 ? 'y' : 'ies'}`);
     }
+    this.scheduleNextSweep(now);
     return removed;
+  }
+
+  private scheduleNextSweep(now = Date.now()): void {
+    if (this.sweepTimer) {
+      clearTimeout(this.sweepTimer);
+      this.sweepTimer = null;
+    }
+    if (!this.initialized) return;
+
+    let earliestExpiresAt: number | null = null;
+    for (const summary of this.summaries) {
+      if (summary.pinned || summary.expiresAt === null) continue;
+      if (earliestExpiresAt === null || summary.expiresAt < earliestExpiresAt) {
+        earliestExpiresAt = summary.expiresAt;
+      }
+    }
+    if (earliestExpiresAt === null) return;
+
+    const delayMs = Math.min(SWEEP_INTERVAL_MS, Math.max(1_000, earliestExpiresAt - now));
+    this.sweepTimer = setTimeout(() => {
+      this.sweepTimer = null;
+      this.sweepExpired();
+    }, delayMs);
+    this.sweepTimer.unref?.();
   }
 
   sweepOrphans(): number {
